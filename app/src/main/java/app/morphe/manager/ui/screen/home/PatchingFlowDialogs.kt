@@ -17,6 +17,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -36,13 +37,23 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.morphe.manager.R
 import app.morphe.manager.domain.apk.InstalledApkInfo
 import app.morphe.manager.domain.apk.SavedApkInfo
 import app.morphe.manager.domain.bundles.*
+import app.morphe.manager.ui.model.DownloadedApkLookup
 import app.morphe.manager.ui.screen.shared.*
+import app.morphe.manager.ui.viewmodel.InvalidSignatureDialogState
+import app.morphe.manager.util.AppCardColorDefaults
 import app.morphe.manager.util.androidVersionName
+import app.morphe.manager.util.copyableVersion
+import app.morphe.manager.util.getRelativeTimeString
 import app.morphe.manager.util.htmlAnnotatedString
+import app.morphe.manager.util.shortFingerprint
+import app.morphe.manager.util.withVersionPrefix
 import app.morphe.patcher.patch.AppTarget
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.*
@@ -103,6 +114,12 @@ internal fun DialogHostScope.ApkAvailabilityDialog(
     val preferSavedOverInstalled = savedApkInfo != null &&
         savedApkInfo.version == installedApkInfo?.version
 
+    // The original app keeps itself up to date, so one past every version the patches target
+    // shows how far behind they are
+    val newerOriginalVersion = remember(installedAppVersion, compatibleVersions) {
+        installedAppVersion?.takeIf { compatibleVersions.isPastEveryTarget(it) }
+    }
+
     // Versions whose minSdk exceeds the current device - shown greyed-out and non-selectable
     val incompatibleSdkVersions: Set<String> = remember(offeredVersions) {
         offeredVersions
@@ -133,11 +150,10 @@ internal fun DialogHostScope.ApkAvailabilityDialog(
                 if (savedApkInfo != null) {
                     AppDialogOutlinedButton(
                         text = stringResource(R.string.home_apk_use_saved_copy),
-                        textSuffix = if (savedApkBuildRefused) {
-                            buildVersionSuffix(savedApkInfo.version, savedApkInfo.versionCode)
-                        } else {
-                            "v${savedApkInfo.version}"
-                        },
+                        textSuffix = buildVersionSuffix(
+                            savedApkInfo.version,
+                            savedApkInfo.versionCode.takeIf { savedApkBuildRefused }
+                        ),
                         onClick = onUseSaved,
                         icon = MaterialSymbols.Rounded.History,
                         modifier = Modifier.fillMaxWidth()
@@ -150,7 +166,7 @@ internal fun DialogHostScope.ApkAvailabilityDialog(
                         text = stringResource(R.string.home_apk_use_installed_app),
                         // Never the wrong build: an installed APK the patches do not target is
                         // dropped before it reaches this dialog
-                        textSuffix = "v${installedApkInfo.version}",
+                        textSuffix = installedApkInfo.version.withVersionPrefix(),
                         onClick = onUseInstalled,
                         icon = MaterialSymbols.Rounded.Phone_android,
                         modifier = Modifier.fillMaxWidth()
@@ -168,10 +184,14 @@ internal fun DialogHostScope.ApkAvailabilityDialog(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (isExpertMode && offeredVersions.isNotEmpty()) {
-                // Expert mode: selectable version list
+                // Expert mode: selectable version list, asked for in the singular when it holds one
                 Text(
                     text = htmlAnnotatedString(stringResource(
-                        R.string.home_apk_availability_dialog_expert,
+                        if (offeredVersions.size > 1) {
+                            R.string.home_apk_availability_dialog_expert
+                        } else {
+                            R.string.home_apk_availability_dialog_simple
+                        },
                         appName
                     )),
                     style = MaterialTheme.typography.bodyLarge,
@@ -191,7 +211,7 @@ internal fun DialogHostScope.ApkAvailabilityDialog(
                     )
                 } else {
                     VersionListCard(
-                        versions = offeredVersions.map { it.target.version ?: anyString },
+                        versions = offeredVersions.map { it.target.version },
                         experimentalVersions = offeredVersions.experimentalVersions(),
                         descriptions = offeredVersions
                             .mapNotNull { b -> b.target.version?.let { v -> b.target.description?.let { d -> v to d } } }
@@ -221,7 +241,7 @@ internal fun DialogHostScope.ApkAvailabilityDialog(
                 )
 
                 VersionListCard(
-                    versions = listOf(recommendedVersion?.version ?: anyString),
+                    versions = listOf(recommendedVersion?.version),
                     showUnpatchedBadge = true,
                     versionCodes = compatibleVersions
                         .firstOrNull { it.target.version == recommendedVersion?.version }
@@ -229,6 +249,18 @@ internal fun DialogHostScope.ApkAvailabilityDialog(
                         ?: emptyMap(),
                     savedVersion = savedApkInfo?.version,
                     installedVersion = installedAppVersion
+                )
+            }
+
+            // Named as the original app, since the patched one beside it reports a version of its own
+            newerOriginalVersion?.let {
+                Footnote(
+                    text = stringResource(
+                        R.string.home_apk_availability_newer_original,
+                        appName,
+                        it.withVersionPrefix()
+                    ),
+                    icon = MaterialSymbols.Rounded.Install_mobile
                 )
             }
 
@@ -277,7 +309,8 @@ internal fun DialogHostScope.ApkAvailabilityDialog(
  * Dialog 3: File picker prompt dialog.
  *
  * With [onUseInstalledApp] it picks the APK of any app, from a file or one already on the device,
- * and lays the two sources out as cards. Without it there is just the file the user downloaded.
+ * and lays the two sources out as cards. Without it there is just the file the user downloaded,
+ * which [downloadedApk] takes by itself once the browser has saved it.
  */
 @Composable
 internal fun DialogHostScope.FilePickerPromptDialog(
@@ -286,8 +319,15 @@ internal fun DialogHostScope.FilePickerPromptDialog(
     isLoadingInstalledApps: Boolean,
     onDismiss: () -> Unit,
     onOpenFilePicker: () -> Unit,
-    onUseInstalledApp: (() -> Unit)?
+    onUseInstalledApp: (() -> Unit)?,
+    downloadedApk: DownloadedApkLookup
 ) {
+    // Only while the app is in front: the prompt waits behind the browser while the file downloads
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(downloadedApk, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { downloadedApk.watch() }
+    }
+
     if (onUseInstalledApp == null) {
         AppDialog(
             onDismissRequest = onDismiss,
@@ -446,22 +486,26 @@ internal fun DialogHostScope.UnsupportedVersionWarningDialog(
 
 /**
  * Warning dialog shown when the selected APK's signing certificate does not match
- * the expected signatures declared in the patch bundle.
+ * the expected signatures declared in the patch bundle. The certificates are shown against each
+ * other, so a file signed by someone else reads apart from one whose signature does not verify.
  */
 @Composable
 fun DialogHostScope.InvalidSignatureDialog(
-    appName: String,
-    packageName: String?,
+    state: InvalidSignatureDialogState,
     onPickAnother: () -> Unit,
     onProceed: () -> Unit,
     onDismiss: () -> Unit
 ) {
     AppDialog(
         onDismissRequest = onDismiss,
-        accentColor = rememberAppColor(packageName),
+        accentColor = rememberAppColor(state.packageName),
         title = stringResource(R.string.home_invalid_signature_title),
         description = htmlAnnotatedString(
-            stringResource(R.string.home_invalid_signature_message, appName)
+            stringResource(
+                if (state.broken) R.string.home_invalid_signature_broken_message
+                else R.string.home_invalid_signature_message,
+                state.appName
+            )
         ),
         footer = {
             AppDialogActions(
@@ -473,7 +517,8 @@ fun DialogHostScope.InvalidSignatureDialog(
                     ),
                     DialogAction(
                         text = stringResource(R.string.home_dialog_unsupported_version_dialog_proceed),
-                        onClick = onProceed
+                        onClick = onProceed,
+                        isDestructive = true
                     ),
                     DialogAction(
                         text = stringResource(android.R.string.cancel),
@@ -484,16 +529,40 @@ fun DialogHostScope.InvalidSignatureDialog(
             )
         }
     ) {
+        val gradientColors = rememberAppMetadata()[state.packageName]?.gradientColors
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(Defaults.SpaceLarge),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Notice(
-                text = stringResource(R.string.home_invalid_signature_badge),
-                tone = SemanticTone.Error,
-                icon = MaterialSymbols.Rounded.Warning
-            )
+            ConfirmSubject(name = state.appName) { modifier ->
+                AppIcon(
+                    packageName = state.packageName,
+                    contentDescription = null,
+                    modifier = modifier,
+                    placeholderGradientColors = gradientColors ?: AppCardColorDefaults.defaultGradientColors
+                )
+            }
+
+            // The two are read against each other, so the tone carries which is which
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(Defaults.SpaceMedium)
+            ) {
+                MonospaceValuePanel(
+                    value = state.expectedCertificates.joinToString("\n", transform = ::shortFingerprint),
+                    label = stringResource(R.string.home_invalid_signature_expected),
+                    tone = SemanticTone.Success,
+                    textAlign = TextAlign.Center
+                )
+                MonospaceValuePanel(
+                    value = state.apkCertificates.joinToString("\n", transform = ::shortFingerprint)
+                        .ifEmpty { stringResource(R.string.home_invalid_signature_none) },
+                    label = stringResource(R.string.home_invalid_signature_actual),
+                    tone = SemanticTone.Error,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }
@@ -525,14 +594,7 @@ fun DialogHostScope.SplitApkWarningDialog(
                 secondaryIcon = MaterialSymbols.Rounded.Folder_open
             )
         }
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(Defaults.SpaceLarge),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-        }
-    }
+    )
 }
 
 /**
@@ -561,14 +623,7 @@ fun DialogHostScope.ExperimentalVersionWarningDialog(
                 onSecondaryClick = onDismiss
             )
         }
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(Defaults.SpaceLarge),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-        }
-    }
+    )
 }
 
 /**
@@ -650,14 +705,7 @@ internal fun DialogHostScope.NoCompatibleVersionsDialog(
                 modifier = Modifier.fillMaxWidth()
             )
         }
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(Defaults.SpaceLarge),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-        }
-    }
+    )
 }
 
 /**
@@ -696,6 +744,7 @@ private fun SourceVersionListCard(
     }
     val sourcesByUid = rememberSourcesByUid()
     val selectedLabel = stringResource(R.string.home_selected_version)
+    val copyToClipboard = rememberCopyToClipboard(stringResource(R.string.home_version_copied))
 
     // A card of its own for each source, headed by it and edged in its color, as the patch list
     // blocks out its sources. A lone source needs no heading, the dialog is about it already
@@ -721,8 +770,15 @@ private fun SourceVersionListCard(
                     header = when {
                         hasMultipleBundles -> {
                             {
+                                // A version picked here picks its source too, so the sources are told
+                                // apart by more than their names
+                                val first = section.first()
                                 CardHeader(
-                                    title = section.first().bundleName,
+                                    title = first.bundleName,
+                                    description = listOfNotNull(
+                                        pluralStringResource(R.plurals.patch_count, first.patchCount, first.patchCount.toString()),
+                                        source?.releasedAt?.let(::getRelativeTimeString)
+                                    ).joinToString(" • "),
                                     accentColor = edgeColor,
                                     leading = source?.let {
                                         { BundleIcon(bundle = it, modifier = Modifier.size(24.dp)) }
@@ -767,6 +823,7 @@ private fun SourceVersionListCard(
                             version = versionString,
                             tags = tags,
                             buildCode = bundled.buildCodes?.firstOrNull()?.toLong(),
+                            onCopy = copyToClipboard.takeIf { onVersionSelect == null && target.version != null },
                             description = target.description,
                             // A list only read keeps no room for a check, and bolds the
                             // recommended version instead of the pick
@@ -786,13 +843,16 @@ private fun SourceVersionListCard(
     }
 }
 
-/** Versions only read rather than picked from, in one [VersionPanel] with an optional [title]. */
+/**
+ * Versions only read rather than picked from, in one [VersionPanel] with an optional [title].
+ * A null version stands for any version, which has nothing to copy.
+ */
 @Composable
 private fun VersionListCard(
     modifier: Modifier = Modifier,
     title: String? = null,
     icon: ImageVector? = null,
-    versions: List<String>,
+    versions: List<String?>,
     recommendedIndex: Int = 0,
     showUnpatchedBadge: Boolean = false,
     experimentalVersions: Set<String> = emptySet(),
@@ -804,26 +864,31 @@ private fun VersionListCard(
 ) {
     if (versions.isEmpty()) return
 
+    val anyString = stringResource(R.string.any_version)
+    val copyToClipboard = rememberCopyToClipboard(stringResource(R.string.home_version_copied))
+
     VersionPanel(
         modifier = modifier,
         // Neutral edge, so a neutral header band
         header = title?.let { { CardHeader(title = it, accentColor = null, icon = icon) } }
     ) {
         versions.forEachIndexed { index, version ->
+            val isIncompatible = version != null && version in incompatibleSdkVersions
             val tags = versionTagsOf(
-                isIncompatible = version in incompatibleSdkVersions,
-                isExperimental = version in experimentalVersions,
+                isIncompatible = isIncompatible,
+                isExperimental = version != null && version in experimentalVersions,
                 isUnpatched = showUnpatchedBadge && versions.size == 1,
                 isRecommended = index == recommendedIndex && !showUnpatchedBadge,
-                isSaved = version == savedVersion,
-                isInstalled = version == installedVersion
+                isSaved = version != null && version == savedVersion,
+                isInstalled = version != null && version == installedVersion
             )
             VersionRow(
-                version = version,
+                version = version ?: anyString,
                 tags = tags,
-                buildCode = versionCodes[version]?.firstOrNull()?.toLong(),
-                description = descriptions[version],
-                enabled = version !in incompatibleSdkVersions,
+                buildCode = version?.let { versionCodes[it] }?.firstOrNull()?.toLong(),
+                onCopy = copyToClipboard.takeIf { version != null },
+                description = version?.let { descriptions[it] },
+                enabled = !isIncompatible,
                 emphasized = index == recommendedIndex
             )
             if (index < versions.lastIndex) {
@@ -871,6 +936,8 @@ private fun VersionPanel(
  *
  * @param selected Whether it is the pick, for a list picked from, which checks it in the app's
  *   color. Null for a list only read, which keeps no room for a check.
+ * @param onCopy Copies the version and build of a row that is no pick, for a list read to search a
+ *   website by. Ignored by a row that is picked from, where a press is the pick.
  * @param emphasized Sets the version in bold, as the pick or the recommended one is.
  * @param contentDescription What a screen reader announces the row as, in place of its texts.
  */
@@ -882,6 +949,7 @@ private fun VersionRow(
     buildCode: Long? = null,
     description: String? = null,
     selected: Boolean? = null,
+    onCopy: ((String) -> Unit)? = null,
     enabled: Boolean = true,
     emphasized: Boolean = selected == true,
     versionColor: Color = dialogTextColor(),
@@ -889,6 +957,7 @@ private fun VersionRow(
     contentDescription: String? = null
 ) {
     val (onHandTags, badgeTags) = tags.partition { it.isOnHand }
+    val copyLabel = stringResource(R.string.home_version_copy)
 
     Row(
         modifier = modifier
@@ -896,6 +965,12 @@ private fun VersionRow(
             .then(
                 if (selected != null && onClick != null && enabled) {
                     Modifier.shapedSelectable(VersionPanelShape, selected = selected, role = Role.RadioButton, onClick = onClick)
+                } else if (onCopy != null && onClick == null && enabled) {
+                    Modifier.shapedClickable(
+                        VersionPanelShape,
+                        onClickLabel = copyLabel,
+                        onClick = { onCopy(copyableVersion(version, buildCode)) }
+                    )
                 } else Modifier
             )
             .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier)
@@ -1006,5 +1081,5 @@ private fun VersionDetailsLine(buildCode: Long?, onHandTags: List<VersionTag>) {
 }
 
 private fun buildVersionSuffix(version: String, versionCode: Long?): String =
-    if (versionCode != null) "v$version ($versionCode)" else "v$version"
+    version.withVersionPrefix() + versionCode?.let { " ($it)" }.orEmpty()
 

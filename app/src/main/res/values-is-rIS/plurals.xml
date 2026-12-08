@@ -1,8 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Under the title of the contributors, how many are listed for the period picked -->
+    <plurals name="contributor_count">
+        <item quantity="one">%s notandur</item>
+        <item quantity="other">%s notendur</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="one">%s fláki</item>
         <item quantity="other">%s flákir</item>
+    </plurals>
+    <plurals name="universal_patch_count">
+        <item quantity="one">%s almenn breytistilling</item>
+        <item quantity="other">%s almennar breytistillingar</item>
     </plurals>
     <!-- Subtitle of the open-source licenses page: how many libraries it lists -->
     <plurals name="library_count">
@@ -39,10 +48,6 @@
     <plurals name="expert_mode_hidden_sources_notice">
         <item quantity="one">%s uppspretta falin. Ýttu til að sýna</item>
         <item quantity="other">%s uppsprettur faldar. Ýttu til að sýna</item>
-    </plurals>
-    <plurals name="sources_search_patch_matches">
-        <item quantity="one">%s samsvarandi plástur</item>
-        <item quantity="other">%s samsvarandi plástrar</item>
     </plurals>
     <plurals name="source_count">
         <item quantity="one">%s uppspretta</item>
@@ -88,21 +93,44 @@
         <item quantity="one">%s app tilbúið til að flikka</item>
         <item quantity="other">%s app tilbúið til að flikka</item>
     </plurals>
+    <!-- Badge on an app of a finished queue and value of the report row on a result: how many warnings the patching logged -->
+    <plurals name="patcher_warning_count">
+        <item quantity="one">%s viðvörun</item>
+        <item quantity="other">%s viðvörunir</item>
+    </plurals>
+    <!-- Notice on a finished queue: how many of its apps were patched with warnings -->
+    <plurals name="batch_patch_warned_count">
+        <item quantity="one">%s forrit var bætt við með viðvörunum</item>
+        <item quantity="other">%s forrit voru bætt við með viðvörunum</item>
+    </plurals>
+    <plurals name="batch_patch_left_out_count">
+        <item quantity="one">%s forrit verður skiljið eftir þar til það er með APK sem hægt er að bæta úr</item>
+        <item quantity="other">%s forrit verða skiljuf eftir þar til þau eru með APK sem hægt er að bæta úr</item>
+    </plurals>
     <plurals name="batch_queue_pending_count">
-        <item quantity="one">Forritið %s í biðröð fyrir viðgerð</item>
-        <item quantity="other">Forritin %s í biðröð fyrir viðgerð</item>
+        <item quantity="one">%s app í biðröð</item>
+        <item quantity="other">%s apps í biðröð</item>
     </plurals>
     <plurals name="home_alerts_snoozed_count">
         <item quantity="one">%s falin tilkynning, ýttu til að sýna hana</item>
         <item quantity="other">%s falnar tilkynningar, ýttu til að sýna þær</item>
     </plurals>
     <plurals name="repatch_available_count">
-        <item quantity="one">Hægt er að endurplástra %s app</item>
-        <item quantity="other">Hægt er að endurplástra %s öpp</item>
+        <item quantity="one">%s app getur verið uppfært</item>
+        <item quantity="other">%s apps geta verið uppfærð</item>
+    </plurals>
+    <!-- Shown beside a waiting queue, counting the apps not in it yet -->
+    <plurals name="repatch_available_more_count">
+        <item quantity="one">%s app til viðbót getur verið uppfært</item>
+        <item quantity="other">%s apps til viðbót geta verið uppfærð</item>
     </plurals>
     <plurals name="batch_skipped_summary">
         <item quantity="one">Hlétt af %s app</item>
         <item quantity="other">Hlétt af %s app</item>
+    </plurals>
+    <plurals name="settings_system_import_skipped_sources">
+        <item quantity="one">Innflutt, nema val á %s uppsprettu sem var ekki bætt við á þessu tæki</item>
+        <item quantity="other">Innflutt, nema val á %s uppsprettum sem voru ekki bættar við á þessu tæki</item>
     </plurals>
     <plurals name="home_app_info_repatch_cleaned_invalid_data">
         <item quantity="one">Fjarlægði %s úreldna flákann frá vistaðri vali</item>

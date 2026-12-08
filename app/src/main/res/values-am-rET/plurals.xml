@@ -1,8 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Under the title of the contributors, how many are listed for the period picked -->
+    <plurals name="contributor_count">
+        <item quantity="one">%s ተጠቃሚ</item>
+        <item quantity="other">%s ተጠቃሚዎች</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="one">%s ፓች</item>
         <item quantity="other">%s ፓቾች</item>
+    </plurals>
+    <plurals name="universal_patch_count">
+        <item quantity="one">%s ዩኒቨርሳል ፓች</item>
+        <item quantity="other">%s ዩኒቨርሳል ፓቾች</item>
     </plurals>
     <!-- Subtitle of the open-source licenses page: how many libraries it lists -->
     <plurals name="library_count">
@@ -39,10 +48,6 @@
     <plurals name="expert_mode_hidden_sources_notice">
         <item quantity="one">%s ምንጭ ተደብቋል። ለማሳየት ይጫኑ</item>
         <item quantity="other">%s ምንጮች ተደብቀዋል። ለማሳየት ይጫኑ</item>
-    </plurals>
-    <plurals name="sources_search_patch_matches">
-        <item quantity="one">%s የሚዛመድ ፓች</item>
-        <item quantity="other">%s የሚዛመዱ ፓቾች</item>
     </plurals>
     <plurals name="source_count">
         <item quantity="one">%s ምንጭ</item>
@@ -88,21 +93,44 @@
         <item quantity="one">%s መተግበሪያ ለመጠገን ዝግጁ ነው</item>
         <item quantity="other">%s መተግበሪያዎች ለመጠገን ዝግጁ ናቸው</item>
     </plurals>
+    <!-- Badge on an app of a finished queue and value of the report row on a result: how many warnings the patching logged -->
+    <plurals name="patcher_warning_count">
+        <item quantity="one">%s ማስጠንቀቂያ</item>
+        <item quantity="other">%s ማስጠንቀቂያዎች</item>
+    </plurals>
+    <!-- Notice on a finished queue: how many of its apps were patched with warnings -->
+    <plurals name="batch_patch_warned_count">
+        <item quantity="one">%s መተግበሪያ በማስጠንቀቂያዎች ተስተካክሏል</item>
+        <item quantity="other">%s መተግበሪያዎች በማስጠንቀቂያዎች ተስተካክለዋል</item>
+    </plurals>
+    <plurals name="batch_patch_left_out_count">
+        <item quantity="one">%s መተግበሪያ ሊስተካከል የሚችል APK እስካላገኘ ድረስ ይቀራል</item>
+        <item quantity="other">%s መተግበሪያዎች ሊስተካከሉ የሚችሉ APK እስካላገኙ ድረስ ይቀራሉ</item>
+    </plurals>
     <plurals name="batch_queue_pending_count">
-        <item quantity="one">%s መተግበሪያ ለጥገና ተሰልፏል</item>
-        <item quantity="other">%s መተግበሪያዎች ለጥገና ተሰልፈዋል</item>
+        <item quantity="one">%s መተግበሪያ በወረፋ ውስጥ አለ</item>
+        <item quantity="other">%s መተግበሪያዎች በወረፋ ውስጥ አሉ</item>
     </plurals>
     <plurals name="home_alerts_snoozed_count">
         <item quantity="one">%s የተሰወረ ማሳወቂያ፣ ለማሳየት ይጫኑ</item>
         <item quantity="other">%s የተሰወሩ ማሳወቂያዎች፣ ለማሳየት ይጫኑ</item>
     </plurals>
     <plurals name="repatch_available_count">
-        <item quantity="one">%s መተግበሪያ እንደገና ሊጠገን ይችላል</item>
-        <item quantity="other">%s መተግበሪያዎች እንደገና ሊጠገኑ ይችላሉ</item>
+        <item quantity="one">%s መተግበሪያ ሊዘመን ይችላል</item>
+        <item quantity="other">%s መተግበሪያዎች ሊዘመኑ ይችላሉ</item>
+    </plurals>
+    <!-- Shown beside a waiting queue, counting the apps not in it yet -->
+    <plurals name="repatch_available_more_count">
+        <item quantity="one">%s ተጨማሪ መተግበሪያ ሊዘመን ይችላል</item>
+        <item quantity="other">%s ተጨማሪ መተግበሪያዎች ሊዘመኑ ይችላሉ</item>
     </plurals>
     <plurals name="batch_skipped_summary">
         <item quantity="one">%s መተግበሪያ ተለፍቷል</item>
         <item quantity="other">%s መተግበሪያዎች ተለፍተዋል</item>
+    </plurals>
+    <plurals name="settings_system_import_skipped_sources">
+        <item quantity="one">በዚህ መሳሪያ ላይ ካልተጨመሩት የ%s ምንጭ ምርጫዎች ውጭ ተካተተ</item>
+        <item quantity="other">በዚህ መሳሪያ ላይ ካልተጨመሩት የ%s ምንጮች ምርጫዎች ውጭ ተካተተ</item>
     </plurals>
     <plurals name="home_app_info_repatch_cleaned_invalid_data">
         <item quantity="one">%s ጊዜ ያለፈበት ፓች ከተቀመጠው ምርጫ ውስጥ ተሰርዟል</item>

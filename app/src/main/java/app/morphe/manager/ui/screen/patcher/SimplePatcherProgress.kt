@@ -11,7 +11,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -25,35 +24,34 @@ import app.morphe.manager.ui.model.PatchProgressSource
 import app.morphe.manager.ui.model.State
 import app.morphe.manager.ui.screen.shared.*
 import app.morphe.manager.ui.viewmodel.HomeAndPatcherMessages
+import app.morphe.manager.util.isSlowPatchingDevice
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.*
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.seconds
-
-private val ProgressRingWavelength = 40.dp
-
-/** The ring runs for minutes here, so its wave stays low enough not to tire the eye. */
-private const val PROGRESS_RING_AMPLITUDE = 0.6f
 
 /**
  * Simple mode patching screen.
  *
  * Shows an Animated message, circular progress indicator with percentage and patch count, and
  * progress message.
+ *
+ * @param stepLabel Shown in place of the step the run is on, for a queue to say what it is busy
+ *   with once the run it shows is over.
  */
 @Composable
 fun SimplePatchingInProgress(
     progress: () -> Float,
     patchesProgress: Pair<Int, Int>,
     patchProgress: PatchProgressSource,
-    packageName: String? = null,
     showLongStepWarning: Boolean = false,
     queueHeader: (@Composable () -> Unit)? = null,
-    onCancelClick: () -> Unit
+    stepLabel: String? = null,
+    onCancelClick: () -> Unit,
+    onGamesClick: (() -> Unit)? = null
 ) {
     val windowSize = rememberWindowSize()
     val (completed, total) = patchesProgress
-    val accentColor = packageName?.let { rememberAppColor(it) }
     val context = LocalContext.current
 
     val currentMessage = remember {
@@ -89,11 +87,12 @@ fun SimplePatchingInProgress(
                 progress = progress,
                 completed = completed,
                 total = total,
-                accentColor = accentColor,
                 showLongStepWarning = showLongStepWarning,
                 patchProgress = patchProgress,
                 queueHeader = queueHeader,
-                onCancelClick = onCancelClick
+                stepLabel = stepLabel,
+                onCancelClick = onCancelClick,
+                onGamesClick = onGamesClick
             )
         }
 
@@ -101,7 +100,8 @@ fun SimplePatchingInProgress(
         if (!isLandscape()) {
             PatcherBottomActionBar(
                 showHomeButton = false,
-                onCancelClick = onCancelClick
+                onCancelClick = onCancelClick,
+                onGamesClick = onGamesClick
             )
         }
     }
@@ -117,11 +117,12 @@ private fun AdaptiveProgressContent(
     progress: () -> Float,
     completed: Int,
     total: Int,
-    accentColor: Color?,
     showLongStepWarning: Boolean,
     patchProgress: PatchProgressSource,
     queueHeader: (@Composable () -> Unit)? = null,
-    onCancelClick: () -> Unit
+    stepLabel: String?,
+    onCancelClick: () -> Unit,
+    onGamesClick: (() -> Unit)?
 ) {
     val contentPadding = windowSize.contentPadding
     val itemSpacing = windowSize.itemSpacing
@@ -155,6 +156,7 @@ private fun AdaptiveProgressContent(
                     ProgressDetailsSection(
                         showLongStepWarning = showLongStepWarning,
                         patchProgress = patchProgress,
+                        stepLabel = stepLabel,
                         windowSize = windowSize
                     )
                 }
@@ -163,7 +165,8 @@ private fun AdaptiveProgressContent(
                 PatcherBottomActionBar(
                     horizontalPadding = 0.dp,
                     showHomeButton = false,
-                    onCancelClick = onCancelClick
+                    onCancelClick = onCancelClick,
+                    onGamesClick = onGamesClick
                 )
             }
 
@@ -178,7 +181,6 @@ private fun AdaptiveProgressContent(
                     progress = progress,
                     completed = completed,
                     total = total,
-                    accentColor = accentColor,
                     modifier = Modifier.size(280.dp)
                 )
             }
@@ -200,13 +202,13 @@ private fun AdaptiveProgressContent(
                 progress = progress,
                 completed = completed,
                 total = total,
-                accentColor = accentColor,
                 modifier = Modifier.size(280.dp)
             )
 
             ProgressDetailsSection(
                 showLongStepWarning = showLongStepWarning,
                 patchProgress = patchProgress,
+                stepLabel = stepLabel,
                 windowSize = windowSize
             )
         }
@@ -235,6 +237,7 @@ private fun ProgressMessageSection(currentMessage: Int) {
 private fun ProgressDetailsSection(
     showLongStepWarning: Boolean,
     patchProgress: PatchProgressSource,
+    stepLabel: String?,
     windowSize: WindowSize
 ) {
     Column(
@@ -258,13 +261,14 @@ private fun ProgressDetailsSection(
         // Current step indicator
         CurrentStepIndicator(
             patchProgress = patchProgress,
+            stepLabel = stepLabel,
             windowSize = windowSize
         )
     }
 }
 
 /**
- * Animated message with fade transitions.
+ * Animated message with fade transitions, which a slow device goes without.
  */
 @Composable
 private fun AnimatedMessage(messageResId: Int) {
@@ -278,34 +282,31 @@ private fun AnimatedMessage(messageResId: Int) {
         maxLines = 4,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.fillMaxWidth(),
-        label = "message_animation"
+        label = "message_animation",
+        animated = !isSlowPatchingDevice
     )
 }
 
 /**
- * Wavy circular progress indicator with percentage and patch count.
+ * Progress ring with percentage and patch count.
  */
 @Composable
 private fun CircularProgressWithStats(
     progress: () -> Float,
     completed: Int,
     total: Int,
-    accentColor: Color?,
     modifier: Modifier = Modifier
 ) {
-    // The eased progress moves every frame, so only the whole percent is read while composing
+    // Only the whole percent is read while composing, which changes less often than the progress
     val percent by remember(progress) { derivedStateOf { (progress() * 100).toInt() } }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
     ) {
-        WavyProgressRing(
+        PatchingProgressRing(
             progress = progress,
-            wavelength = ProgressRingWavelength,
-            accentColor = accentColor,
             modifier = Modifier.fillMaxSize(),
-            amplitude = PROGRESS_RING_AMPLITUDE,
             trackColor = MaterialTheme.colorScheme.surfaceVariant
         )
 
@@ -349,6 +350,7 @@ private fun CircularProgressWithStats(
 @Composable
 fun CurrentStepIndicator(
     patchProgress: PatchProgressSource,
+    stepLabel: String? = null,
     windowSize: WindowSize
 ) {
     // Keyed on the run: a queue swaps in a new source without leaving composition
@@ -366,12 +368,13 @@ fun CurrentStepIndicator(
     }
 
     CrossfadeText(
-        text = currentStep?.name,
+        text = stepLabel ?: currentStep?.name,
         transitionSpec = Animations.fadeCrossfade(400),
         style = stepStyle,
         color = stepColor,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),
-        label = "step_animation"
+        label = "step_animation",
+        animated = !isSlowPatchingDevice
     )
 }

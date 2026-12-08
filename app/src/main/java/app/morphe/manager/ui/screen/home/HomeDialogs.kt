@@ -37,9 +37,7 @@ import app.morphe.manager.domain.bundles.PatchBundleSource.Extensions.usesPrerel
 import app.morphe.manager.domain.bundles.recommended
 import app.morphe.manager.domain.repository.PatchBundleRepository
 import app.morphe.manager.domain.repository.PatchBundleRepository.LocalFileCheck
-import app.morphe.manager.domain.repository.SourceMuteRepository
 import app.morphe.manager.patcher.patch.PatchBundleInfo
-import app.morphe.manager.patcher.patch.PatchInfo
 import app.morphe.manager.ui.model.HomeAppItem
 import app.morphe.manager.ui.model.NewSourceOptions
 import app.morphe.manager.ui.model.SourceScope
@@ -53,9 +51,7 @@ import app.morphe.manager.ui.viewmodel.*
 import app.morphe.manager.util.*
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.*
-import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
-import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
 
 /**
@@ -71,8 +67,6 @@ fun HomeDialogs(
     patchesItem: MutableState<HomeAppItem?>,
     settingsNavigation: SettingsNavigation
 ) {
-    val scope = rememberCoroutineScope()
-    val messages = koinInject<UserMessages>()
     val flow = homeViewModel.patchFlow
 
     // APK selection processing overlay - blocks interaction while APK is loaded/validated in background
@@ -99,117 +93,57 @@ fun HomeDialogs(
     }
 
     // Deep link: Add source confirmation dialog
-    DialogHost(target = homeViewModel.deepLinkPendingSource) { source ->
-        val sourceMuteRepository: SourceMuteRepository = koinInject()
-        val appMetadata by homeViewModel.patchBundleRepository.allAppMetadata.collectAsStateWithLifecycle()
-        val keptFrom by sourceMuteRepository.mutedSources.collectAsStateWithLifecycle(emptyMap())
-        // Read again as the sources load, since a link that starts the app arrives before they do
-        val sources by homeViewModel.patchBundleRepository.sources.collectAsStateWithLifecycle()
-        val existingUid = remember(source, sources) {
-            homeViewModel.patchBundleRepository.existingSourceUid(source.url)
-        }
-        val app = source.scope as? SourceScope.App
+    val deepLinkOffer by homeViewModel.sources.deepLinkOffer.collectAsStateWithLifecycle()
+    DialogHost(target = deepLinkOffer) { offer ->
         DeepLinkAddSourceDialog(
-            url = source.url,
-            name = source.name,
-            scope = source.scope,
-            // The source is not read yet, so a name another source knows wins over the one the link gives
-            appName = app?.let { appMetadata[it.packageName]?.displayName ?: it.appName ?: it.packageName },
-            appGradientColors = app?.let { appMetadata[it.packageName]?.gradientColors },
-            isAdded = existingUid != null,
-            isAppLeftOut = app != null && existingUid != null && existingUid in keptFrom[app.packageName].orEmpty(),
-            onConfirm = homeViewModel::confirmDeepLinkSource,
-            onDismiss = { homeViewModel.dismissDeepLinkSource() }
+            url = offer.source.url,
+            name = offer.source.name,
+            scope = offer.source.scope,
+            appName = offer.appName,
+            appGradientColors = offer.appGradientColors,
+            isAdded = offer.isAdded,
+            isAppLeftOut = offer.isAppLeftOut,
+            onConfirm = homeViewModel.sources::confirmDeepLinkSource,
+            onDismiss = { homeViewModel.sources.dismissDeepLinkSource() }
         )
     }
 
     // .mpp file opened from file manager: Add or update bundle confirmation dialog
-    DialogHost(target = homeViewModel.pendingMpp) { pending ->
+    DialogHost(target = homeViewModel.sources.pendingMpp) { pending ->
         MppImportDialog(
             manifest = pending.manifest,
             fileName = pending.fileName,
             check = pending.check,
-            onConfirm = homeViewModel::confirmMppImport,
-            onDismiss = { homeViewModel.dismissMppImport() }
+            onConfirm = homeViewModel.sources::confirmMppImport,
+            onDismiss = { homeViewModel.sources.dismissMppImport() }
         )
     }
 
-    // App list of a source just added with "Choose apps" on
-    val sources by homeViewModel.patchBundleRepository.sources.collectAsStateWithLifecycle()
-    DialogHost(target = sources.firstOrNull { it.uid == homeViewModel.sourceAppsDialogUid }) { source ->
-        SourceAppsDialog(
-            onDismissRequest = homeViewModel::dismissSourceApps,
-            src = source
-        )
-    }
+    AddedSourceAppsDialog(homeViewModel)
 
     // Rename bundle dialog
-    DialogHost(target = homeViewModel.bundleToRename?.takeIf { homeViewModel.showRenameBundleDialog }) { bundle ->
-        val duplicateNameError = stringResource(R.string.sources_dialog_duplicate_name_error)
-        val missingBundleError = stringResource(R.string.sources_dialog_missing_error)
-
+    DialogHost(target = homeViewModel.sources.bundleToRename?.takeIf { homeViewModel.sources.showRenameBundleDialog }) { bundle ->
         RenameBundleDialog(
             initialValue = bundle.displayTitle,
-            onDismissRequest = {
-                homeViewModel.showRenameBundleDialog = false
-                homeViewModel.bundleToRename = null
-            },
-            onConfirm = { value ->
-                scope.launch {
-                    val result = homeViewModel.patchBundleRepository.setDisplayName(
-                        bundle.uid,
-                        value.trim().ifEmpty { null }
-                    )
-                    when (result) {
-                        PatchBundleRepository.DisplayNameUpdateResult.SUCCESS,
-                        PatchBundleRepository.DisplayNameUpdateResult.NO_CHANGE -> {
-                            homeViewModel.showRenameBundleDialog = false
-                            homeViewModel.bundleToRename = null
-                        }
-                        PatchBundleRepository.DisplayNameUpdateResult.DUPLICATE -> {
-                            messages.show(duplicateNameError)
-                        }
-                        PatchBundleRepository.DisplayNameUpdateResult.NOT_FOUND -> {
-                            messages.show(missingBundleError)
-                        }
-                    }
-                }
-            }
+            onDismissRequest = homeViewModel.sources::dismissRenameBundle,
+            onConfirm = homeViewModel.sources::renameBundle
         )
     }
 
     // Patches preview dialog (swipe-right on home app card)
     DialogHost(target = patchesItem.value) { item ->
-        // Cards without bundle metadata were patched via "Other apps" with universal patches -
-        // show what was actually applied instead of an empty "available" list
-        val isUniversalOnly = remember(item.packageName) {
-            item.installedApp != null &&
-                    item.packageName !in homeViewModel.bundleAppMetadataFlow.value
+        // Null until read, which the dialog shows as loading rather than as a list that happens
+        // to be empty
+        val preview by produceState<AppPatchesPreview?>(initialValue = null, item.packageName) {
+            value = homeViewModel.patchesPreview(item)
         }
-        // Null until the applied patches are read back, which the dialog shows as loading
-        // rather than as a list that happens to be empty
-        val patchesByBundle: Map<Int, List<PatchInfo>>? = if (isUniversalOnly) {
-            produceState<Map<Int, List<PatchInfo>>?>(initialValue = null, item.packageName) {
-                value = homeViewModel.getAppliedPatchesForPackage(item.packageName)
-            }.value
-        } else {
-            remember(item.packageName) {
-                homeViewModel.getPatchesForPackage(item.packageName)
-            }
-        }
-        val bundleNames = remember(patchesByBundle) {
-            patchesByBundle.orEmpty().keys.associateWith { uid ->
-                homeViewModel.getBundleDisplayName(uid) ?: uid.toString()
-            }
-        }
-        val launchPackage = remember(item) { homeViewModel.launchablePackage(item) }
         AppPatchesDialog(
             item = item,
-            patchesByBundle = patchesByBundle.orEmpty(),
-            bundleNames = bundleNames,
-            isLoading = patchesByBundle == null,
+            patchesByBundle = preview?.patchesByBundle.orEmpty(),
+            bundleNames = preview?.bundleNames.orEmpty(),
+            isLoading = preview == null,
             onDismiss = { patchesItem.value = null },
-            onOpenApp = launchPackage?.let { { homeViewModel.openApp(it) } }
+            onOpenApp = preview?.launchPackage?.let { { homeViewModel.openApp(it) } }
         )
     }
 }
@@ -245,7 +179,7 @@ private fun DialogHostScope.PatchFlowDialog(
             InstalledAppInfoDialog(
                 packageName = dialog.packageName,
                 onDismiss = flow::dismissInstalledAppInfo,
-                onTriggerPatchFlow = flow::showPatchDialog,
+                onRepatch = flow::repatch,
                 homeViewModel = homeViewModel,
                 viewModel = installedAppInfoViewModel
             )
@@ -287,10 +221,9 @@ private fun DialogHostScope.PatchFlowDialog(
                 requestedVersion = session.requestedVersion,
                 usingMountInstall = flow.usingMountInstall,
                 stockAppInstalled = session.stockAppInstalled == true,
-                downloadColor = metadata?.downloadColor ?: KnownApps.DEFAULT_DOWNLOAD_COLOR,
-                // True when the patch bundle explicitly requires a split archive (APKM/APKS/XAPK).
-                // In that case the APKMirror button label becomes "DOWNLOAD APK BUNDLE" to match the site.
-                isApkBundle = metadata?.apkFileType?.isApk == false,
+                downloadColor = metadata?.downloadColor ?: AppCardColorDefaults.defaultDownloadColor,
+                // File type the patch bundle asks for, so the site buttons are labeled as the sites label them
+                apkFileType = metadata?.apkFileType,
                 onDismiss = flow::backFromApkSource,
                 onOpenApkDownloadHelper = apkDownloadHelpers.open,
                 onTrustApkDownloadHelpers = onTrustApkDownloadHelpers.takeIf { apkDownloadHelpers.hasUntrusted },
@@ -309,7 +242,8 @@ private fun DialogHostScope.PatchFlowDialog(
                 onDismiss = flow::backFromApkSource,
                 onOpenFilePicker = storagePickerLauncher,
                 // Only universal patches, with no package of their own, can take any installed app
-                onUseInstalledApp = if (session.packageName == null) flow::loadInstalledAppsForPicker else null
+                onUseInstalledApp = if (session.packageName == null) flow::loadInstalledAppsForPicker else null,
+                downloadedApk = flow.downloadedApk
             )
         }
 
@@ -366,18 +300,18 @@ private fun DialogHostScope.PatchFlowDialog(
 
         // Shown when the APK is not signed by the expected certificate
         is HomeDialog.InvalidSignature -> InvalidSignatureDialog(
-            appName = dialog.state.appName,
-            packageName = dialog.state.packageName,
+            state = dialog.state,
             onPickAnother = storagePickerLauncher,
             onProceed = flow::proceedIgnoringSignature,
             onDismiss = dismiss
         )
 
-        HomeDialog.MeteredPatching -> MeteredPatchingDialog(
+        HomeDialog.OutdatedPatches -> OutdatedPatchesDialog(
             packageName = session?.packageName,
+            updates = homeViewModel.patchBundleRepository.pendingUpdates.collectAsStateWithLifecycle().value,
             onDismiss = dismiss,
             onRefreshAndPatch = flow::refreshBundlesAndContinuePatching,
-            onPatchAnyway = flow::dismissMeteredPatchingDialogAndProceed
+            onPatchAnyway = flow::dismissOutdatedPatchesDialogAndProceed
         )
 
         is HomeDialog.LowDiskSpace -> LowDiskSpaceDialog(
@@ -416,7 +350,7 @@ private fun DialogHostScope.PatchFlowDialog(
                     ),
                     hasMultipleBundles = selection.hasMultipleBundles,
                     patchActions = ExpertPatchActions(
-                        onPatchToggle = selection::toggle,
+                        onPatchToggle = selection::togglePatch,
                         onSelectAll = selection::selectAll,
                         onDeselectAll = selection::deselectAll,
                         onOptionChange = selection::updateOption,
@@ -484,66 +418,77 @@ fun DialogHostScope.LowDiskSpaceDialog(
             )
         }
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(Defaults.SpaceLarge),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Notice(
-                text = stringResource(R.string.home_low_disk_space_dialog_warning),
-                tone = SemanticTone.Warning,
-                icon = MaterialSymbols.Rounded.Warning
-            )
-        }
+        Notice(
+            text = stringResource(R.string.home_low_disk_space_dialog_warning),
+            tone = SemanticTone.Warning,
+            icon = MaterialSymbols.Rounded.Warning
+        )
     }
 }
 
 /**
- * Dialog shown when the user tries to patch while there is a pending bundle update
- * that has not been downloaded yet because the device is on a metered (mobile data).
+ * Dialog shown when the user tries to patch while sources have an update the auto updates setting
+ * left to the user to download, which it names with the versions waiting.
+ *
+ * @param updates The version waiting for each source, see [PatchBundleRepository.pendingUpdates].
  */
 @Composable
-fun DialogHostScope.MeteredPatchingDialog(
+fun DialogHostScope.OutdatedPatchesDialog(
     packageName: String?,
+    updates: Map<Int, String>,
     onDismiss: () -> Unit,
     onRefreshAndPatch: () -> Unit,
     onPatchAnyway: () -> Unit
 ) {
+    val sourcesByUid = rememberSourcesByUid()
+
     AppDialog(
         onDismissRequest = onDismiss,
         accentColor = rememberAppColor(packageName),
         title = stringResource(R.string.home_outdated_patches_dialog_title),
         description = stringResource(R.string.home_outdated_patches_dialog_message),
         footer = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(Defaults.SpaceSmall)
-            ) {
-                AppDialogButton(
-                    text = stringResource(R.string.home_outdated_patches_dialog_update_and_patch),
-                    onClick = onRefreshAndPatch,
-                    modifier = Modifier.fillMaxWidth(),
-                    icon = MaterialSymbols.Rounded.System_update_alt
-                )
-                AppDialogButtonRow(
-                    primaryText = stringResource(R.string.home_dialog_unsupported_version_dialog_proceed),
-                    onPrimaryClick = onPatchAnyway,
-                    isPrimaryDestructive = true,
-                    secondaryText = stringResource(android.R.string.cancel),
-                    onSecondaryClick = onDismiss
-                )
-            }
+            AppDialogActions(
+                actions = listOf(
+                    DialogAction(
+                        text = stringResource(R.string.home_outdated_patches_dialog_update_and_patch),
+                        onClick = onRefreshAndPatch,
+                        icon = MaterialSymbols.Rounded.Download
+                    ),
+                    DialogAction(
+                        text = stringResource(R.string.home_dialog_unsupported_version_dialog_proceed),
+                        onClick = onPatchAnyway,
+                        isDestructive = true
+                    ),
+                    DialogAction(
+                        text = stringResource(android.R.string.cancel),
+                        onClick = onDismiss
+                    )
+                ),
+                layout = DialogButtonLayout.Vertical
+            )
         }
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(Defaults.SpaceLarge),
-            horizontalAlignment = Alignment.CenterHorizontally
+            verticalArrangement = Arrangement.spacedBy(Defaults.SpaceMedium)
         ) {
-            Notice(
+            InfoPanel {
+                updates.forEach { (uid, latest) ->
+                    // Drawn the way the source list draws it, so a source is recognized at a glance
+                    val source = sourcesByUid[uid] ?: return@forEach
+                    IconTextRow(
+                        modifier = Modifier.padding(horizontal = Defaults.SpaceMedium, vertical = Defaults.SpaceSmall),
+                        leadingContent = { BundleIcon(bundle = source, modifier = Modifier.size(32.dp)) },
+                        title = source.displayTitle,
+                        description = listOfNotNull(source.version?.withVersionPrefix(), latest.withVersionPrefix())
+                            .joinToString(" → ")
+                    )
+                }
+            }
+            Footnote(
                 text = stringResource(R.string.home_outdated_patches_dialog_warning),
-                tone = SemanticTone.Warning,
-                icon = MaterialSymbols.Rounded.Warning
+                tone = SemanticTone.Warning
             )
         }
     }
@@ -719,6 +664,21 @@ private fun SourceIcon(
 }
 
 /**
+ * App list of a source just added with "Choose apps" on. Kept apart from the other dialogs, so the
+ * sources changing as they update recompose this alone rather than every dialog of the home screen.
+ */
+@Composable
+private fun AddedSourceAppsDialog(homeViewModel: HomeViewModel) {
+    val sources by homeViewModel.patchBundleRepository.sources.collectAsStateWithLifecycle()
+    DialogHost(target = sources.firstOrNull { it.uid == homeViewModel.sources.sourceAppsDialogUid }) { source ->
+        SourceAppsDialog(
+            onDismissRequest = homeViewModel.sources::dismissSourceApps,
+            src = source
+        )
+    }
+}
+
+/**
  * Confirmation dialog shown when the app is opened via a deep link to add a patch source, headed
  * by the repository under its owner's avatar as on the page the link comes from.
  *
@@ -742,8 +702,7 @@ fun DialogHostScope.DeepLinkAddSourceDialog(
     val bringsAppBack = scope is SourceScope.App && isAdded
     // Links reach here for a repository only, which reads as owner/repo
     val repository = remoteLinkTitle(url)
-    val patchBundleRepository: PatchBundleRepository = koinInject()
-    val endpoint = remember(url) { runCatching { patchBundleRepository.normalizeRemoteBundleUrl(url) }.getOrNull() }
+    val endpoint = remember(url) { runCatching { SourceUrl.normalizeBundleUrl(url) }.getOrNull() }
     // The picture a source ships beside its bundle, as an added source shows it
     val bundlePicture = endpoint?.let(::bundleAvatarUrl)
 

@@ -1,0 +1,79 @@
+/*
+ * Copyright 2026 Morphe.
+ * https://github.com/MorpheApp/morphe-manager
+ */
+
+package app.morphe.manager.ui.screen.sources
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import app.morphe.manager.R
+import app.morphe.manager.ui.screen.shared.MessageAction
+import app.morphe.manager.ui.screen.shared.UserMessages
+import app.morphe.manager.util.LocalNetwork
+import app.morphe.manager.util.openAppDetailsSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.koin.compose.koinInject
+
+/**
+ * Asks for the local network permission once a remote source is hosted on the local network, such
+ * as on a home server, which Android 17 keeps Morphe from reaching without it, see [LocalNetwork].
+ * Once granted, those of them whose update already timed out are updated again.
+ *
+ * Each source is asked about once while Morphe runs, so a refusal is not asked again until another
+ * such source is added. A refusal says what it costs and leads to the app settings to change it.
+ */
+@Composable
+fun LocalNetworkSourceAccess(
+    // Links of the enabled remote sources. A disabled source is not updated, so it is asked about
+    // once it is turned back on
+    endpoints: Set<String>,
+    /** Retries the sources at these links, once the permission is granted. */
+    onGranted: (List<String>) -> Unit
+) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN) return
+
+    val context = LocalContext.current
+    val messages = koinInject<UserMessages>()
+    var askedEndpoints by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var waitingEndpoints by rememberSaveable { mutableStateOf(emptyList<String>()) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val waiting = waitingEndpoints
+        waitingEndpoints = emptyList()
+        if (granted) {
+            onGranted(waiting)
+        } else {
+            messages.show(
+                R.string.sources_local_network_denied,
+                long = true,
+                action = MessageAction(R.string.settings) { context.openAppDetailsSettings() }
+            )
+        }
+    }
+
+    LaunchedEffect(endpoints) {
+        if (!LocalNetwork.needsPermission(context)) return@LaunchedEffect
+        val unasked = endpoints - askedEndpoints.toSet()
+        if (unasked.isEmpty()) return@LaunchedEffect
+
+        val local = withContext(Dispatchers.IO) { unasked.filter(LocalNetwork::isLocalUrl) }
+        askedEndpoints = askedEndpoints + unasked
+        if (local.isEmpty()) return@LaunchedEffect
+
+        waitingEndpoints = local
+        permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+    }
+}

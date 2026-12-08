@@ -1,8 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Under the title of the contributors, how many are listed for the period picked -->
+    <plurals name="contributor_count">
+        <item quantity="one">%s usuário</item>
+        <item quantity="other">%s usuários</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="one">%s patch</item>
         <item quantity="other">%s patch</item>
+    </plurals>
+    <plurals name="universal_patch_count">
+        <item quantity="one">%s modificação universal</item>
+        <item quantity="other">%s modificações universais</item>
     </plurals>
     <!-- Subtitle of the open-source licenses page: how many libraries it lists -->
     <plurals name="library_count">
@@ -39,10 +48,6 @@
     <plurals name="expert_mode_hidden_sources_notice">
         <item quantity="one">%s fonte oculta. Toque para mostrar</item>
         <item quantity="other">%s fontes ocultas. Toque para mostrar</item>
-    </plurals>
-    <plurals name="sources_search_patch_matches">
-        <item quantity="one">%s patch correspondente</item>
-        <item quantity="other">%s patches correspondentes</item>
     </plurals>
     <plurals name="source_count">
         <item quantity="one">%s source</item>
@@ -88,21 +93,44 @@
         <item quantity="one">Aplicativo %s pronto para aplicar patch</item>
         <item quantity="other">Aplicativos %s prontos para aplicar patch</item>
     </plurals>
+    <!-- Badge on an app of a finished queue and value of the report row on a result: how many warnings the patching logged -->
+    <plurals name="patcher_warning_count">
+        <item quantity="one">%s aviso</item>
+        <item quantity="other">%s avisos</item>
+    </plurals>
+    <!-- Notice on a finished queue: how many of its apps were patched with warnings -->
+    <plurals name="batch_patch_warned_count">
+        <item quantity="one">%s app foi patcheado com avisos</item>
+        <item quantity="other">%s apps foram patcheados com avisos</item>
+    </plurals>
+    <plurals name="batch_patch_left_out_count">
+        <item quantity="one">%s app ficará de fora até que tenha um APK do qual possa ser corrigido</item>
+        <item quantity="other">%s apps ficarão de fora até que tenham um APK do qual possam ser corrigidos</item>
+    </plurals>
     <plurals name="batch_queue_pending_count">
-        <item quantity="one">%s app aguardando patching</item>
-        <item quantity="other">%s apps aguardando patching</item>
+        <item quantity="one">%s app na fila</item>
+        <item quantity="other">%s apps na fila</item>
     </plurals>
     <plurals name="home_alerts_snoozed_count">
         <item quantity="one">%s notificação oculta, toque para exibi-la</item>
         <item quantity="other">%s notificações ocultas, toque para exibí-las</item>
     </plurals>
     <plurals name="repatch_available_count">
-        <item quantity="one">%s app pode ser re-patchado</item>
-        <item quantity="other">%s apps podem ser re-patchados</item>
+        <item quantity="one">%s app pode ser atualizado</item>
+        <item quantity="other">%s apps podem ser atualizados</item>
+    </plurals>
+    <!-- Shown beside a waiting queue, counting the apps not in it yet -->
+    <plurals name="repatch_available_more_count">
+        <item quantity="one">mais %s app pode ser atualizado</item>
+        <item quantity="other">mais %s apps podem ser atualizados</item>
     </plurals>
     <plurals name="batch_skipped_summary">
         <item quantity="one">Aplicativo %s ignorado</item>
         <item quantity="other">Aplicativos %s ignorados</item>
+    </plurals>
+    <plurals name="settings_system_import_skipped_sources">
+        <item quantity="one">Importado, exceto pelas seleções de %s fonte não adicionada neste dispositivo</item>
+        <item quantity="other">Importado, exceto pelas seleções de %s fontes não adicionadas neste dispositivo</item>
     </plurals>
     <plurals name="home_app_info_repatch_cleaned_invalid_data">
         <item quantity="one">Removido %s patch antigo da seleção guardada</item>

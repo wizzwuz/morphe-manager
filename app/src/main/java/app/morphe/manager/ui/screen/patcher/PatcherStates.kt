@@ -5,6 +5,7 @@
 
 package app.morphe.manager.ui.screen.patcher
 
+import android.content.pm.PackageInfo
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -29,6 +30,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -36,7 +38,9 @@ import androidx.compose.ui.unit.dp
 import app.morphe.manager.R
 import app.morphe.manager.patcher.patch.PatchSourceRef
 import app.morphe.manager.ui.screen.shared.*
+import app.morphe.manager.ui.screen.home.mark
 import app.morphe.manager.ui.viewmodel.InstallViewModel.InstallState
+import app.morphe.patcher.patch.FormFactor
 import app.morphe.manager.ui.viewmodel.labelRes
 import app.morphe.manager.util.withVersionPrefix
 import com.composables.icons.materialsymbols.MaterialSymbols
@@ -122,7 +126,11 @@ private fun installStatus(
         tone = SemanticTone.Error,
         icon = MaterialSymbols.RoundedFilled.Priority_high,
         label = R.string.patcher_conflict_title,
-        subtitle = R.string.patcher_conflict_subtitle
+        subtitle = when {
+            installState.permissionHolders.isNotEmpty() -> R.string.patcher_conflict_permissions_subtitle
+            !installState.canUninstall -> R.string.patcher_conflict_unremovable_subtitle
+            else -> R.string.patcher_conflict_subtitle
+        }
     )
     installState is InstallState.Error -> ResultStatus(
         tone = SemanticTone.Error,
@@ -136,28 +144,6 @@ private fun installStatus(
         label = R.string.patched,
         // The install button says as much, so only mounting, which works differently, is explained
         subtitle = R.string.patcher_ready_to_mount_subtitle.takeIf { usingMountInstall }
-    )
-}
-
-/**
- * The way back to the result screen from the logs, told as that screen's own status and as briefly
- * as the bar allows, so a failure reads as one word whatever went wrong.
- */
-fun resultButton(
-    installState: InstallState,
-    installedPackageName: String?,
-    usingMountInstall: Boolean
-): ResultButton {
-    val status = installStatus(installState, installedPackageName, usingMountInstall)
-    return ResultButton(
-        label = if (status.failed) R.string.failed else status.label,
-        icon = status.icon,
-        tone = when (status.tone) {
-            SemanticTone.Neutral -> BottomActionTone.Neutral
-            SemanticTone.Error -> BottomActionTone.Destructive
-            else -> BottomActionTone.Accent
-        },
-        busy = installState is InstallState.Installing
     )
 }
 
@@ -195,9 +181,15 @@ private val CauseStart = Regex("""\nCaused by: |which raised an exception:\n""")
 private fun String.rootCause(): String =
     CauseStart.findAll(this).lastOrNull()?.let { substring(it.range.last + 1) } ?: this
 
-/** What a finished run patched, which the result screen heads itself with either way it ended. */
+/**
+ * What a finished run patched, which the result screen heads itself with either way it ended.
+ *
+ * @param packageInfo The APK the run built, which names the app ahead of [packageName] while it
+ *   is not installed yet. Null where there is none, or where the install stands for it.
+ */
 data class PatchedAppSummary(
     val packageName: String,
+    val packageInfo: PackageInfo?,
     val version: String?,
     val patchCount: Int,
     val sources: List<PatchSourceRef>
@@ -214,6 +206,12 @@ class InstallResultActions(
 
 /**
  * Patching success screen.
+ *
+ * @param foreignFormFactor The device the patched APK is built for when it is not this one. Saving
+ *   then leads the actions, as the APK is meant to be carried over, while installing stays offered.
+ * @param warningCount How many warnings the run logged, null for a run whose log is gone. A patch
+ *   that cannot do its work on this app warns and still succeeds, so the summary counts them on
+ *   the row that opens the log of the run through [onReportClick].
  */
 @Composable
 fun PatchingSuccess(
@@ -223,21 +221,30 @@ fun PatchingSuccess(
     usingMountInstall: Boolean,
     installActions: InstallResultActions,
     excludedPatches: List<String> = emptyList(),
-    isExpertMode: Boolean = false,
-    showBackToGameHint: Boolean = false,
+    warningCount: Int? = null,
+    onReportClick: () -> Unit = {},
+    foreignFormFactor: FormFactor? = null,
     onConfigureAppLinks: (() -> Unit)? = null,
     onHomeClick: () -> Unit,
-    onLogsClick: () -> Unit,
     onSaveClick: () -> Unit,
     onShareClick: () -> Unit,
-    isSaving: Boolean
+    isSaving: Boolean,
+    onGamesClick: (() -> Unit)? = null
 ) {
     val status = installStatus(installState, installedPackageName, usingMountInstall)
 
     ResultScreen(
         status = status,
         summary = summary,
+        warningCount = warningCount,
+        onReportClick = onReportClick,
         notices = {
+            val foreignMark = foreignFormFactor?.mark()
+            ResultNotice(
+                text = foreignMark?.let { stringResource(R.string.patcher_built_for_other_device, stringResource(it.label)) },
+                tone = SemanticTone.Warning,
+                icon = foreignMark?.icon ?: MaterialSymbols.Rounded.Warning
+            )
             ResultNotice(
                 text = (installState as? InstallState.Error)?.message,
                 tone = SemanticTone.Error,
@@ -246,7 +253,9 @@ fun PatchingSuccess(
                 overflowAction = NoticeAction(stringResource(R.string.patcher_error_details), installActions.onShowInstallError)
             )
             ResultNotice(
-                text = stringResource(R.string.patcher_conflict_hint).takeIf { installState is InstallState.Conflict },
+                text = (installState as? InstallState.Conflict)?.let {
+                    it.hint(R.string.patcher_conflict_hint).let { hint -> stringResource(hint.res, *hint.args.toTypedArray()) }
+                },
                 tone = SemanticTone.Error,
                 icon = MaterialSymbols.Rounded.Warning
             )
@@ -269,6 +278,8 @@ fun PatchingSuccess(
                 installState = installState,
                 failed = status.failed,
                 usingMountInstall = usingMountInstall,
+                // Only until an install is started anyway, which then reports in the leading button
+                leadsWithSave = foreignFormFactor != null && installState is InstallState.Ready,
                 actions = installActions,
                 onSave = onSaveClick,
                 onShare = onShareClick,
@@ -276,16 +287,11 @@ fun PatchingSuccess(
             )
         },
         bottomBar = { horizontalPadding ->
-            BackToGameCallout(
-                visible = showBackToGameHint && !status.failed,
-                horizontalPadding = horizontalPadding
-            )
             PatcherBottomActionBar(
                 horizontalPadding = horizontalPadding,
                 showCancelButton = false,
-                showLogsButton = isExpertMode,
-                onLogsClick = onLogsClick,
-                onHomeClick = onHomeClick
+                onHomeClick = onHomeClick,
+                onGamesClick = onGamesClick
             )
         }
     )
@@ -294,6 +300,9 @@ fun PatchingSuccess(
 /**
  * Patching failed screen. It names the failure where the success screen names the install, so a
  * run reads the same whichever way it ends.
+ *
+ * @param warningCount See [PatchingSuccess]. The error names what failed, while what led up to it
+ *   is in the log of the run.
  */
 @Composable
 fun PatchingFailed(
@@ -302,11 +311,16 @@ fun PatchingFailed(
     failedPatch: String?,
     onHomeClick: () -> Unit,
     onErrorClick: () -> Unit,
-    onChangePatchesClick: (() -> Unit)? = null
+    warningCount: Int? = null,
+    onReportClick: () -> Unit = {},
+    onChangePatchesClick: (() -> Unit)? = null,
+    onGamesClick: (() -> Unit)? = null
 ) {
     ResultScreen(
         status = PatchingFailedStatus,
         summary = summary,
+        warningCount = warningCount,
+        onReportClick = onReportClick,
         notices = {
             // The notice opens the whole error, so a long one is only cut short here. Shown even
             // without a message, as the error dialog still has the diagnostics to offer
@@ -338,7 +352,8 @@ fun PatchingFailed(
             PatcherBottomActionBar(
                 horizontalPadding = horizontalPadding,
                 showCancelButton = false,
-                onHomeClick = onHomeClick
+                onHomeClick = onHomeClick,
+                onGamesClick = onGamesClick
             )
         }
     )
@@ -352,6 +367,8 @@ fun PatchingFailed(
 private fun ResultScreen(
     status: ResultStatus,
     summary: PatchedAppSummary,
+    warningCount: Int?,
+    onReportClick: () -> Unit,
     notices: @Composable ColumnScope.() -> Unit,
     actions: (@Composable () -> Unit)?,
     bottomBar: @Composable ColumnScope.(horizontalPadding: Dp) -> Unit
@@ -366,9 +383,9 @@ private fun ResultScreen(
 
     ResultLayout(
         windowSize = windowSize,
-        header = { ResultHeader(status, summary.packageName, windowSize, condensed) },
+        header = { ResultHeader(status, summary, windowSize, condensed) },
         details = {
-            ResultSummary(summary.version, summary.patchCount, summary.sources)
+            ResultSummary(summary, warningCount, onReportClick)
             notices()
         },
         actions = actions,
@@ -544,7 +561,7 @@ private fun Modifier.resultPulse(color: Color, from: Dp): Modifier {
  * a smaller icon beside the rest, for a screen with little height to give it.
  */
 @Composable
-private fun ResultHeader(status: ResultStatus, packageName: String, windowSize: WindowSize, condensed: Boolean) {
+private fun ResultHeader(status: ResultStatus, app: PatchedAppSummary, windowSize: WindowSize, condensed: Boolean) {
     val phone = windowSize.widthSizeClass == WindowWidthSizeClass.Compact
     val nameStyle = MaterialTheme.typography.run { if (phone && !condensed) headlineMedium else headlineSmall }
         .copy(color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold)
@@ -556,18 +573,13 @@ private fun ResultHeader(status: ResultStatus, packageName: String, windowSize: 
             horizontalArrangement = Arrangement.spacedBy(windowSize.itemSpacing + IconMarkOverhang),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ResultIcon(status, packageName, iconSize = 64.dp)
+            ResultIcon(status, app, iconSize = 64.dp)
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(Defaults.SpaceExtraSmall)
             ) {
                 ResultBadge(status)
-                AppLabel(
-                    packageName = packageName,
-                    style = nameStyle,
-                    maxLines = 2,
-                    modifier = Modifier.semantics { heading() }
-                )
+                ResultName(app, nameStyle, maxLines = 2)
                 ResultSubtitle(status, TextAlign.Start)
             }
         }
@@ -578,23 +590,34 @@ private fun ResultHeader(status: ResultStatus, packageName: String, windowSize: 
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(windowSize.itemSpacing)
     ) {
-        ResultIcon(status, packageName, iconSize = if (phone) 112.dp else 96.dp)
+        ResultIcon(status, app, iconSize = if (phone) 112.dp else 96.dp)
         ResultBadge(status)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Defaults.SpaceExtraSmall)
         ) {
-            AppLabel(
-                packageName = packageName,
-                style = nameStyle,
-                modifier = Modifier.semantics { heading() }
-            )
+            ResultName(app, nameStyle, maxLines = 1)
             ResultSubtitle(status, TextAlign.Center)
         }
     }
 }
 
-/** The badge naming where the run ended up, crossfading as that changes. */
+/** The name of the [app], heading the screen. */
+@Composable
+private fun ResultName(app: PatchedAppSummary, style: TextStyle, maxLines: Int) {
+    AppLabel(
+        packageInfo = app.packageInfo,
+        packageName = app.packageName,
+        style = style,
+        maxLines = maxLines,
+        modifier = Modifier.semantics { heading() }
+    )
+}
+
+/**
+ * The badge naming where the run ended up, crossfading as that changes. The mark on the app's
+ * icon above already shows the status's icon, so the badge only names it.
+ */
 @Composable
 private fun ResultBadge(status: ResultStatus) {
     AnimatedContent(
@@ -604,7 +627,6 @@ private fun ResultBadge(status: ResultStatus) {
     ) { shown ->
         StatusBadge(
             text = stringResource(shown.label),
-            icon = shown.icon,
             tone = shown.tone
         )
     }
@@ -626,7 +648,7 @@ private fun ResultSubtitle(status: ResultStatus, textAlign: TextAlign) {
 
 /** The patched app's own icon carrying the [status]'s mark, set off by a [resultPulse]. */
 @Composable
-private fun ResultIcon(status: ResultStatus, packageName: String, iconSize: Dp) {
+private fun ResultIcon(status: ResultStatus, app: PatchedAppSummary, iconSize: Dp) {
     val color = status.color()
 
     MarkedIcon(
@@ -640,18 +662,24 @@ private fun ResultIcon(status: ResultStatus, packageName: String, iconSize: Dp) 
             .resultPulse(color, from = iconSize)
     ) {
         AppIcon(
-            packageName = packageName,
+            packageInfo = app.packageInfo,
+            packageName = app.packageName,
             contentDescription = null,
             modifier = Modifier.fillMaxSize()
         )
     }
 }
 
-/** Version, patch count and sources of what was patched, one labeled row each. */
+/**
+ * Version, patch count and sources of what was patched, one labeled row each, closed by the row
+ * that opens the report of the run and counts its warnings.
+ *
+ * @param warningCount Null for a run whose log is gone, which has no report to open.
+ */
 @Composable
-private fun ResultSummary(version: String?, patchCount: Int, sources: List<PatchSourceRef>) {
+private fun ResultSummary(summary: PatchedAppSummary, warningCount: Int?, onReportClick: () -> Unit) {
     InfoPanel {
-        version?.let {
+        summary.version?.let {
             InfoRow(
                 icon = MaterialSymbols.Rounded.Update,
                 label = stringResource(R.string.version),
@@ -662,35 +690,30 @@ private fun ResultSummary(version: String?, patchCount: Int, sources: List<Patch
         InfoRow(
             icon = MaterialSymbols.Rounded.Done_all,
             label = stringResource(R.string.patches),
-            value = pluralStringResource(R.plurals.patch_count, patchCount, patchCount.toString())
+            value = pluralStringResource(R.plurals.patch_count, summary.patchCount, summary.patchCount.toString())
         )
-        if (sources.isNotEmpty()) {
+        if (summary.sources.isNotEmpty()) {
             SettingsDivider()
             InfoRow(
                 icon = MaterialSymbols.Rounded.Folder_code,
                 label = stringResource(R.string.patcher_field_source),
-                value = sources.joinToString(", ") { listOfNotNull(it.name, it.version).joinToString(" ") }
+                value = summary.sources.joinToString(", ") { listOfNotNull(it.name, it.version).joinToString(" ") }
+            )
+        }
+        warningCount?.let { count ->
+            SettingsDivider()
+            InfoRow(
+                icon = MaterialSymbols.Rounded.Article.autoMirrored,
+                label = stringResource(R.string.patcher_report_title),
+                value = if (count > 0) {
+                    pluralStringResource(R.plurals.patcher_warning_count, count, count.toString())
+                } else {
+                    stringResource(R.string.patcher_report_no_warnings)
+                },
+                onClick = onReportClick
             )
         }
     }
-}
-
-/**
- * Callout pointing at the button that leads back to the mini-game this screen took the place of.
- * It sits on the button because the way back is not obvious from a label reading "Logs".
- */
-@Composable
-private fun BackToGameCallout(visible: Boolean, horizontalPadding: Dp) {
-    if (!visible) return
-
-    PatcherActionCallout(
-        text = stringResource(R.string.patcher_back_to_game_hint, stringResource(R.string.logs)),
-        // Logs comes first in a bar of Logs and Home
-        slot = 0,
-        slots = 2,
-        icon = MaterialSymbols.Rounded.Sports_esports,
-        horizontalPadding = horizontalPadding
-    )
 }
 
 /** A [Notice] explaining the result, easing in and out as [text] comes and goes. */
@@ -733,6 +756,7 @@ private fun InstallActions(
     installState: InstallState,
     failed: Boolean,
     usingMountInstall: Boolean,
+    leadsWithSave: Boolean,
     actions: InstallResultActions,
     onSave: () -> Unit,
     onShare: () -> Unit,
@@ -741,7 +765,10 @@ private fun InstallActions(
     val isInstalling = installState is InstallState.Installing
     val isInstalled = installState is InstallState.Installed
     val isError = installState is InstallState.Error
-    val conflictPackageName = (installState as? InstallState.Conflict)?.packageName
+    // A conflict no uninstall here clears offers none
+    val conflictPackageName = (installState as? InstallState.Conflict)
+        ?.takeIf { it.canUninstall }
+        ?.packageName
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -754,58 +781,84 @@ private fun InstallActions(
             val saveInteraction = remember { MutableInteractionSource() }
             val shareInteraction = remember { MutableInteractionSource() }
 
-            ResultActionButton(
-                modifier = Modifier.buttonGroupItem(installInteraction, enabled = !isInstalling),
-                interactionSource = installInteraction,
-                shape = ConnectedShapes.Pill.leading,
-                text = stringResource(
-                    when {
-                        isInstalling -> if (usingMountInstall) {
-                            installState.stage?.labelRes ?: R.string.mounting_ellipsis
-                        } else {
-                            R.string.installing_ellipsis
-                        }
-                        isInstalled -> R.string.open
-                        conflictPackageName != null -> R.string.uninstall
-                        isError -> R.string.retry
-                        usingMountInstall -> R.string.mount
-                        else -> R.string.install
-                    }
-                ),
-                icon = when {
-                    isInstalled -> MaterialSymbols.Rounded.Open_in_new.autoMirrored
-                    conflictPackageName != null -> MaterialSymbols.RoundedFilled.Delete_forever
-                    isError -> MaterialSymbols.RoundedFilled.Refresh
-                    usingMountInstall -> MaterialSymbols.Rounded.Link
-                    else -> MaterialSymbols.Rounded.Install_mobile
-                },
-                failed = failed,
-                busy = isInstalling,
-                onClick = {
-                    when {
-                        isInstalled -> actions.onOpen()
-                        conflictPackageName != null -> actions.onUninstall(conflictPackageName)
-                        else -> actions.onInstall()
-                    }
-                }
-            )
-            // Square as the install button is tall, named by a tooltip since a label would take
-            // the room the install button's own needs
-            PatcherActionButton(
-                onClick = onSave,
-                icon = MaterialSymbols.Rounded.Save,
-                text = stringResource(R.string.save),
-                enabled = !isSaving,
-                showProgress = isSaving,
-                shape = ConnectedShapes.Pill.middle,
-                interactionSource = saveInteraction,
-                modifier = Modifier.buttonGroupItem(
-                    saveInteraction,
-                    enabled = !isSaving,
-                    width = PatcherActionHeight,
-                    minWidth = Defaults.MinTouchTarget
+            if (leadsWithSave) {
+                // Built to be carried over to another device, so keeping the file comes first
+                ResultActionButton(
+                    modifier = Modifier.buttonGroupItem(saveInteraction, enabled = !isSaving),
+                    interactionSource = saveInteraction,
+                    shape = ConnectedShapes.Pill.leading,
+                    text = stringResource(R.string.save),
+                    icon = MaterialSymbols.Rounded.Save,
+                    failed = failed,
+                    busy = isSaving,
+                    onClick = onSave
                 )
-            )
+                PatcherActionButton(
+                    onClick = actions.onInstall,
+                    icon = if (usingMountInstall) MaterialSymbols.Rounded.Link else MaterialSymbols.Rounded.Install_mobile,
+                    text = stringResource(if (usingMountInstall) R.string.mount else R.string.install),
+                    shape = ConnectedShapes.Pill.middle,
+                    interactionSource = installInteraction,
+                    modifier = Modifier.buttonGroupItem(
+                        installInteraction,
+                        width = PatcherActionHeight,
+                        minWidth = Defaults.MinTouchTarget
+                    )
+                )
+            } else {
+                ResultActionButton(
+                    modifier = Modifier.buttonGroupItem(installInteraction, enabled = !isInstalling),
+                    interactionSource = installInteraction,
+                    shape = ConnectedShapes.Pill.leading,
+                    text = stringResource(
+                        when {
+                            isInstalling -> if (usingMountInstall) {
+                                installState.stage?.labelRes ?: R.string.mounting_ellipsis
+                            } else {
+                                R.string.installing_ellipsis
+                            }
+                            isInstalled -> R.string.open
+                            conflictPackageName != null -> R.string.uninstall
+                            isError -> R.string.retry
+                            usingMountInstall -> R.string.mount
+                            else -> R.string.install
+                        }
+                    ),
+                    icon = when {
+                        isInstalled -> MaterialSymbols.Rounded.Open_in_new.autoMirrored
+                        conflictPackageName != null -> MaterialSymbols.RoundedFilled.Delete_forever
+                        isError -> MaterialSymbols.RoundedFilled.Refresh
+                        usingMountInstall -> MaterialSymbols.Rounded.Link
+                        else -> MaterialSymbols.Rounded.Install_mobile
+                    },
+                    failed = failed,
+                    busy = isInstalling,
+                    onClick = {
+                        when {
+                            isInstalled -> actions.onOpen()
+                            conflictPackageName != null -> actions.onUninstall(conflictPackageName)
+                            else -> actions.onInstall()
+                        }
+                    }
+                )
+                // Square as the install button is tall, named by a tooltip since a label would take
+                // the room the install button's own needs
+                PatcherActionButton(
+                    onClick = onSave,
+                    icon = MaterialSymbols.Rounded.Save,
+                    text = stringResource(R.string.save),
+                    enabled = !isSaving,
+                    showProgress = isSaving,
+                    shape = ConnectedShapes.Pill.middle,
+                    interactionSource = saveInteraction,
+                    modifier = Modifier.buttonGroupItem(
+                        saveInteraction,
+                        enabled = !isSaving,
+                        width = PatcherActionHeight,
+                        minWidth = Defaults.MinTouchTarget
+                    )
+                )
+            }
             PatcherActionButton(
                 onClick = onShare,
                 icon = MaterialSymbols.Rounded.Share,

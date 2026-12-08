@@ -19,10 +19,12 @@ import app.morphe.manager.patcher.runtime.ResourceMonitor.LOG_USAGE_FIELD_CPU
 import app.morphe.manager.patcher.runtime.ResourceMonitor.LOG_USAGE_FIELD_IO_READ
 import app.morphe.manager.patcher.runtime.ResourceMonitor.LOG_USAGE_FIELD_IO_WRITE
 import app.morphe.manager.patcher.runtime.ResourceMonitor.LOG_USAGE_PREFIX_CURRENT
-import app.morphe.manager.patcher.split.SplitApkPreparer
 import app.morphe.manager.ui.screen.patcher.LogItem
 import app.morphe.manager.ui.screen.patcher.LogItemAccumulator
+import app.morphe.manager.util.PATCHER_LOG_TAG
+import app.morphe.manager.util.isSlowPatchingDevice
 import app.morphe.patcher.PatcherTask
+import app.morphe.patcher.apk.SplitArchive
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,12 +35,29 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.time.Duration.Companion.milliseconds
 
-private const val TAG = "Morphe Patcher"
 
 /** One storage throughput sample of the patcher run, in kilobytes per second. */
 data class IoSample(val readKbPerSec: Int, val writeKbPerSec: Int) {
     val totalKbPerSec get() = readKbPerSec + writeKbPerSec
 }
+
+/**
+ * What a patcher run leaves to read once its live state is gone: a patch that cannot do its work
+ * on the app it is given says so in a warning and still succeeds, so the outcome alone hides it.
+ *
+ * @param warnings The warnings among [log], but for those of an attempt the run abandoned and
+ *   started over from, which the attempt that counted gave again.
+ * @param log Every entry the run logged, as its log panel listed them.
+ */
+@Immutable
+data class PatchRunReport(
+    val warnings: List<String>,
+    val log: List<Pair<LogLevel, String>>
+)
+
+/** Log entries as plain text, for the clipboard. */
+fun List<Pair<LogLevel, String>>.toLogText(): String =
+    joinToString(separator = "\n") { (level, message) -> "[${level.name}] $message" }
 
 /** Live state of one patcher run, as consumed by the patching screens. */
 interface PatchProgressSource {
@@ -98,6 +117,15 @@ class PatchRunProgress(
     private val accumulator = LogItemAccumulator(targetList = logItems, maxItems = DISPLAYED_LOG_ITEMS_LIMIT)
     private val logChannel = Channel<Pair<LogLevel, String>>(Channel.UNLIMITED)
     private var consumerJob: Job? = null
+
+    /**
+     * What [report] is made of. Kept apart from [logs], which is filled on the main thread some
+     * time after an entry is recorded and so can miss the last of them when the run ends.
+     */
+    private val recordedLog = ArrayList<Pair<LogLevel, String>>()
+
+    /** Where in [recordedLog] the attempt that counts starts, past any the run abandoned. */
+    private var attemptStart = 0
 
     init {
         consumerJob = scope.launch(Dispatchers.Main.immediate) {
@@ -173,6 +201,15 @@ class PatchRunProgress(
         private set
 
     /**
+     * The last progress of each task that is not taken over yet, and the last of all of them. The patcher
+     * reports its tasks in hundreds of small steps, and taking over each of them would keep the main thread
+     * busy for nothing, so they are taken over at most once every [TASK_PROGRESS_INTERVAL].
+     */
+    private val pendingTaskProgress = HashMap<PatcherTask, TaskStatus>()
+    private var lastTaskProgress: TaskStatus? = null
+    private var taskProgressScheduled = false
+
+    /**
      * [0, 1] progress across every step of the run. Each step fills its share as it completes,
      * and the steps made of patcher tasks fill theirs as the tasks and patches get through.
      */
@@ -199,6 +236,14 @@ class PatchRunProgress(
                 is StepPart.Task -> taskFractions[part.task]?.toDouble() ?: 0.0
             }
         } / parts.values.sum()
+    }
+
+    /** What the run logged so far, see [PatchRunReport]. */
+    fun report(): PatchRunReport = synchronized(recordedLog) {
+        PatchRunReport(
+            warnings = recordedLog.drop(attemptStart).filter { it.first == LogLevel.WARN }.map { it.second },
+            log = recordedLog.toList()
+        )
     }
 
     /** Logger handed to the patcher worker. */
@@ -228,10 +273,29 @@ class PatchRunProgress(
     }
 
     fun onTaskProgress(task: PatcherTask, done: Long, total: Long) {
+        val status = TaskStatus(task, done, total)
+        synchronized(pendingTaskProgress) {
+            pendingTaskProgress[task] = status
+            lastTaskProgress = status
+            if (taskProgressScheduled) return
+            taskProgressScheduled = true
+        }
+
         scope.launch(Dispatchers.Main) {
-            val fraction = if (total > 0) done.toFloat() / total else 0f
-            taskFractions[task] = max(taskFractions[task] ?: 0f, fraction)
-            runningTask = TaskStatus(task, done, total).takeIf { done < total }
+            delay(TASK_PROGRESS_INTERVAL)
+            val (statuses, last) = synchronized(pendingTaskProgress) {
+                taskProgressScheduled = false
+                (pendingTaskProgress.values.toList() to lastTaskProgress).also {
+                    pendingTaskProgress.clear()
+                    lastTaskProgress = null
+                }
+            }
+
+            statuses.forEach { (pendingTask, pendingDone, pendingTotal) ->
+                val fraction = if (pendingTotal > 0) pendingDone.toFloat() / pendingTotal else 0f
+                taskFractions[pendingTask] = max(taskFractions[pendingTask] ?: 0f, fraction)
+            }
+            if (last != null) runningTask = last.takeIf { it.done < it.total }
         }
     }
 
@@ -251,12 +315,17 @@ class PatchRunProgress(
      * a split archive is a property of the input rather than of the attempt, so that is kept too.
      */
     fun onRestart() {
+        synchronized(recordedLog) { attemptStart = recordedLog.size }
         scope.launch(Dispatchers.Main) {
             completedPatches = 0
             failedPatch = null
             currentStepIndex = 0
             steps.clear()
             steps.addAll(generatePatchSteps(appContext, requiresSplitPreparation))
+            synchronized(pendingTaskProgress) {
+                pendingTaskProgress.clear()
+                lastTaskProgress = null
+            }
             taskFractions.clear()
             runningTask = null
             // A fallback to ART reports a heap limit of its own
@@ -282,7 +351,7 @@ class PatchRunProgress(
     ) {
         val needsSplit = needsSplitOverride
             ?: merged
-            || file?.let(SplitApkPreparer::isSplitArchive) == true
+            || file?.let(SplitArchive::isSplitArchive) == true
 
         when {
             needsSplit && !requiresSplitPreparation -> {
@@ -405,6 +474,7 @@ class PatchRunProgress(
 
         if (level == LogLevel.TRACE) return
 
+        synchronized(recordedLog) { recordedLog.add(level to message) }
         logChannel.trySend(level to message)
     }
 
@@ -460,11 +530,14 @@ class PatchRunProgress(
         const val STALL_THRESHOLD_MS = 60_000L
         const val DISPLAYED_LOG_ITEMS_LIMIT = 2000
 
+        /** How often the progress of the patcher tasks is taken over, less often on a slow device. */
+        val TASK_PROGRESS_INTERVAL = if (isSlowPatchingDevice) 500.milliseconds else 250.milliseconds
+
         fun LogLevel.androidLog(msg: String) = when (this) {
-            LogLevel.TRACE -> Log.v(TAG, msg)
-            LogLevel.INFO -> Log.i(TAG, msg)
-            LogLevel.WARN -> Log.w(TAG, msg)
-            LogLevel.ERROR -> Log.e(TAG, msg)
+            LogLevel.TRACE -> Log.v(PATCHER_LOG_TAG, msg)
+            LogLevel.INFO -> Log.i(PATCHER_LOG_TAG, msg)
+            LogLevel.WARN -> Log.w(PATCHER_LOG_TAG, msg)
+            LogLevel.ERROR -> Log.e(PATCHER_LOG_TAG, msg)
         }
     }
 }

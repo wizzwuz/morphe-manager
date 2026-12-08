@@ -7,8 +7,8 @@ package app.morphe.manager.ui.screen.settings.system
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.morphe.manager.R
-import app.morphe.manager.domain.installer.InstallerManager
 import app.morphe.manager.domain.manager.AfterPatching
 import app.morphe.manager.domain.manager.RootPatchMode
 import app.morphe.manager.ui.screen.settings.SettingsSubpage
@@ -26,10 +26,8 @@ import org.koin.androidx.compose.koinViewModel
 @Composable
 fun InstallerSettings(settingsViewModel: SettingsViewModel = koinViewModel()) {
     val prefs = settingsViewModel.prefs
-    val primaryToken = settingsViewModel.primaryInstallerToken()
-    val options = rememberPolledInstallerEntries(primaryToken) {
-        settingsViewModel.getInstallerEntries(InstallerManager.InstallTarget.PATCHER, primaryToken)
-    }
+    val preferredToken = settingsViewModel.preferredInstallerToken()
+    val options by settingsViewModel.installerEntries.collectAsStateWithLifecycle()
 
     val afterPatching by prefs.afterPatching.getAsState()
     val rootPatchMode by prefs.rootPatchMode.getAsState()
@@ -65,10 +63,10 @@ fun InstallerSettings(settingsViewModel: SettingsViewModel = koinViewModel()) {
         ) {
             InstallerChoice(
                 options = options,
-                selected = primaryToken,
+                selected = preferredToken,
                 onSelect = settingsViewModel::confirmInstallerSelection,
                 onOpenShizuku = settingsViewModel::openShizukuApp,
-                shizukuStatusProvider = settingsViewModel::getShizukuStatus,
+                shizukuStatus = settingsViewModel.shizukuStatus,
                 onRequestShizukuPermission = settingsViewModel::requestShizukuPermission
             )
         }
@@ -84,7 +82,7 @@ fun InstallerSettings(settingsViewModel: SettingsViewModel = koinViewModel()) {
                 titleRes = AfterPatching::titleRes,
                 descriptionRes = AfterPatching::descriptionRes
             )
-            FoldingVisibility(visible = afterPatching == AfterPatching.INSTALL && primaryToken.isShizukuToken()) {
+            FoldingVisibility(visible = afterPatching == AfterPatching.INSTALL && preferredToken.isShizukuToken()) {
                 SettingsGroup {
                     SettingsSwitchItem(
                         checked = autoUninstallEnabled,
@@ -144,31 +142,6 @@ fun InstallerSettings(settingsViewModel: SettingsViewModel = koinViewModel()) {
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-/** One of [modes] to pick, each as a card with its title and what it does. */
-@Composable
-private fun <T> ModeChoice(
-    modes: List<T>,
-    selected: T,
-    onSelect: (T) -> Unit,
-    titleRes: (T) -> Int,
-    descriptionRes: (T) -> Int
-) {
-    SettingsGroup {
-        modes.forEach { mode ->
-            val title = stringResource(titleRes(mode))
-            val description = stringResource(descriptionRes(mode))
-            SearchableSetting(listOf(title, description)) {
-                RadioSelectionCard(
-                    selected = mode == selected,
-                    onSelect = { onSelect(mode) },
-                    title = title,
-                    description = description
-                )
             }
         }
     }

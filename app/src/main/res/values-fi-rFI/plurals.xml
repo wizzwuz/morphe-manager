@@ -1,8 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Under the title of the contributors, how many are listed for the period picked -->
+    <plurals name="contributor_count">
+        <item quantity="one">%s käyttäjä</item>
+        <item quantity="other">%s käyttäjää</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="one">%s lisäosa</item>
         <item quantity="other">%s lisäosaa</item>
+    </plurals>
+    <plurals name="universal_patch_count">
+        <item quantity="one">%s yleispätevä lisäosa</item>
+        <item quantity="other">%s yleispätevää lisäosaa</item>
     </plurals>
     <!-- Subtitle of the open-source licenses page: how many libraries it lists -->
     <plurals name="library_count">
@@ -39,10 +48,6 @@
     <plurals name="expert_mode_hidden_sources_notice">
         <item quantity="one">%s lähde piilotettu. Napauta näyttääksesi</item>
         <item quantity="other">%s lähdettä piilotettu. Napauta näyttääksesi</item>
-    </plurals>
-    <plurals name="sources_search_patch_matches">
-        <item quantity="one">%s vastaava korjaus</item>
-        <item quantity="other">%s vastaavaa korjausta</item>
     </plurals>
     <plurals name="source_count">
         <item quantity="one">%s lähde</item>
@@ -88,21 +93,44 @@
         <item quantity="one">%s sovellus valmis päivitykseen</item>
         <item quantity="other">%s sovellusta valmis päivitykseen</item>
     </plurals>
+    <!-- Badge on an app of a finished queue and value of the report row on a result: how many warnings the patching logged -->
+    <plurals name="patcher_warning_count">
+        <item quantity="one">%s varoitus</item>
+        <item quantity="other">%s varoitusta</item>
+    </plurals>
+    <!-- Notice on a finished queue: how many of its apps were patched with warnings -->
+    <plurals name="batch_patch_warned_count">
+        <item quantity="one">%s sovellus muokattiin varoituksilla</item>
+        <item quantity="other">%s sovellusta muokattiin varoituksilla</item>
+    </plurals>
+    <plurals name="batch_patch_left_out_count">
+        <item quantity="one">%s sovellus jätetään pois, kunnes sillä on APK, josta se voidaan päivittää</item>
+        <item quantity="other">%s sovellusta jätetään pois, kunnes niillä on APK, josta ne voidaan päivittää</item>
+    </plurals>
     <plurals name="batch_queue_pending_count">
-        <item quantity="one">%s sovellus jonoon paikkaukselle</item>
-        <item quantity="other">%s sovellusta jonossa paikkaukselle</item>
+        <item quantity="one">%s sovellus jonossa</item>
+        <item quantity="other">%s sovellusta jonossa</item>
     </plurals>
     <plurals name="home_alerts_snoozed_count">
         <item quantity="one">%s piilotettu ilmoitus, napauta nähdäksesi sen</item>
         <item quantity="other">%s piilotettua ilmoitusta, napauta nähdäksesi ne</item>
     </plurals>
     <plurals name="repatch_available_count">
-        <item quantity="one">%s sovellus voidaan paikata uudelleen</item>
-        <item quantity="other">%s sovellusta voidaan paikata uudelleen</item>
+        <item quantity="one">%s sovellus voidaan päivittää</item>
+        <item quantity="other">%s sovellusta voidaan päivittää</item>
+    </plurals>
+    <!-- Shown beside a waiting queue, counting the apps not in it yet -->
+    <plurals name="repatch_available_more_count">
+        <item quantity="one">%s sovellus lisää voidaan päivittää</item>
+        <item quantity="other">%s sovellusta lisää voidaan päivittää</item>
     </plurals>
     <plurals name="batch_skipped_summary">
         <item quantity="one">Ohitettu %s sovellus</item>
         <item quantity="other">Ohitettu %s sovellusta</item>
+    </plurals>
+    <plurals name="settings_system_import_skipped_sources">
+        <item quantity="one">Tuonut, lukuun ottamatta %s lähteen valintoja, jota ei ole lisätty tälle laitteelle</item>
+        <item quantity="other">Tuonut, lukuun ottamatta %s lähteen valintoja, joita ei ole lisätty tälle laitteelle</item>
     </plurals>
     <plurals name="home_app_info_repatch_cleaned_invalid_data">
         <item quantity="one">Poistettiin %s vanhentunut lisäosa tallennetusta valinnasta</item>

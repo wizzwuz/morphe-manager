@@ -7,6 +7,7 @@ package app.morphe.manager.ui.screen.home
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.runtime.*
 import app.morphe.manager.domain.manager.HomeAppCategory
 import app.morphe.manager.ui.model.HomeAppItem
@@ -38,6 +39,8 @@ internal class HomeAppsSectionState(
 ) {
     // Selection
     var isMultiSelectMode by mutableStateOf(false)
+    /** The card the latest pick selected, which the list keeps clear of the selection panel. */
+    var selectedAppRequester by mutableStateOf<BringIntoViewRequester?>(null)
     /** Group the latest card was picked in, which decides the selection's group when an app sits in several. */
     var pickedGroupKey by mutableStateOf<String?>(null)
 
@@ -95,11 +98,33 @@ internal class HomeAppsSectionState(
     val isEditing: Boolean
         get() = isMultiSelectMode || isReorderMode || isCategoryBarVisible
 
+    /** True while cards or group headers are being dragged into a new order. */
+    val isReordering: Boolean
+        get() = isReorderMode || isCategoryReorderMode
+
     val isCategoryBarVisible: Boolean
         get() = activeCategoryId != null || activeSourceUid != null || isCategoryReorderMode
 
+    /**
+     * Brings the selection and the order in step with [ids], the apps the list holds now. An order
+     * being dragged keeps what it has, with the apps that came meanwhile after it.
+     */
+    fun syncApps(ids: List<String>) {
+        val current = ids.toSet()
+        selectedPackages.retain { it in current }
+        if (selectedPackages.isEmpty) isMultiSelectMode = false
+
+        if (isReorderMode) {
+            scopedSourceOrder = scopedSourceOrder?.filter { it in current }
+            localOrder = localOrder.reconciledWith(ids)
+        } else {
+            localOrder = ids
+        }
+    }
+
     fun exitMultiSelect() {
         isMultiSelectMode = false
+        selectedAppRequester = null
         selectedPackages.clear()
         pickedGroupKey = null
     }
@@ -122,11 +147,36 @@ internal class HomeAppsSectionState(
         isCategoryReorderMode = false
     }
 
-    /** Toggles a card in a grouped view, remembering the group it was picked in. */
-    fun toggleInGroup(packageName: String, groupKey: String) {
-        pickedGroupKey = groupKey
+    /** Toggles a card, which [requester] brings out from under the selection panel once selected. */
+    fun toggleSelection(packageName: String, requester: BringIntoViewRequester) {
+        selectedAppRequester = requester.takeUnless { selectedPackages.contains(packageName) }
         selectedPackages.toggle(packageName)
     }
+
+    /** Toggles a card in a grouped view, remembering the group it was picked in. */
+    fun toggleInGroup(packageName: String, groupKey: String, requester: BringIntoViewRequester) {
+        pickedGroupKey = groupKey
+        toggleSelection(packageName, requester)
+    }
+}
+
+/** This order narrowed to what [current] still holds, with what it does not know yet after it. */
+internal fun <T> List<T>.reconciledWith(current: List<T>): List<T> {
+    val known = current.toSet()
+    val kept = filter { it in known }
+    val keptSet = kept.toSet()
+    return kept + current.filter { it !in keptSet }
+}
+
+/**
+ * These groups in [order] by their [key], with the ones it does not name, or that have no key,
+ * after them as they came.
+ */
+internal fun <G, K : Any> List<G>.orderedBy(order: List<K>, key: (G) -> K?): List<G> {
+    val byKey = mapNotNull { group -> key(group)?.let { it to group } }.toMap()
+    val ordered = order.mapNotNull(byKey::get)
+    val orderedKeys = ordered.mapNotNullTo(mutableSetOf(), key)
+    return ordered + filter { group -> key(group).let { it == null || it !in orderedKeys } }
 }
 
 @Composable

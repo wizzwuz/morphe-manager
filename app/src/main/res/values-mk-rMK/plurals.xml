@@ -1,8 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Under the title of the contributors, how many are listed for the period picked -->
+    <plurals name="contributor_count">
+        <item quantity="one">%s корисник</item>
+        <item quantity="other">%s корисници</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="one">%s поправка</item>
         <item quantity="other">%s поправки</item>
+    </plurals>
+    <plurals name="universal_patch_count">
+        <item quantity="one">%s универзална закрпа</item>
+        <item quantity="other">%s универзални закрпи</item>
     </plurals>
     <!-- Subtitle of the open-source licenses page: how many libraries it lists -->
     <plurals name="library_count">
@@ -39,10 +48,6 @@
     <plurals name="expert_mode_hidden_sources_notice">
         <item quantity="one">%s извор е skjкриен. Допрете за да прикажете</item>
         <item quantity="other">%s извори се skjкриени. Допрете за да прикажете</item>
-    </plurals>
-    <plurals name="sources_search_patch_matches">
-        <item quantity="one">%s одговарачка поправка</item>
-        <item quantity="other">%s одговарачки поправки</item>
     </plurals>
     <plurals name="source_count">
         <item quantity="one">%s извор</item>
@@ -88,21 +93,44 @@
         <item quantity="one">%s апликација спремна за закрпување</item>
         <item quantity="other">%s апликации спремни за закрпување</item>
     </plurals>
+    <!-- Badge on an app of a finished queue and value of the report row on a result: how many warnings the patching logged -->
+    <plurals name="patcher_warning_count">
+        <item quantity="one">%s предупредување</item>
+        <item quantity="other">%s предупредувања</item>
+    </plurals>
+    <!-- Notice on a finished queue: how many of its apps were patched with warnings -->
+    <plurals name="batch_patch_warned_count">
+        <item quantity="one">%s апликација беше закрпена со предупредувања</item>
+        <item quantity="other">%s апликации беа закрпени со предупредувања</item>
+    </plurals>
+    <plurals name="batch_patch_left_out_count">
+        <item quantity="one">%s апликација ќе биде исклучена додека нема APK од кој може да се направи закрпа</item>
+        <item quantity="other">%s апликации ќе бидат исклучени додека немаат APK од кој можат да се направат закрпи</item>
+    </plurals>
     <plurals name="batch_queue_pending_count">
-        <item quantity="one">%s апликација во ред за закрпување</item>
-        <item quantity="other">%s апликации во ред за закрпување</item>
+        <item quantity="one">%s апликација во редот</item>
+        <item quantity="other">%s апликации во редот</item>
     </plurals>
     <plurals name="home_alerts_snoozed_count">
         <item quantity="one">%s скриено известување, допрете за да го прикажете</item>
         <item quantity="other">%s скриени известувања, допрете за да ги прикажете</item>
     </plurals>
     <plurals name="repatch_available_count">
-        <item quantity="one">%s апликација може повторно да се закрпи</item>
-        <item quantity="other">%s апликации можат повторно да се закрпат</item>
+        <item quantity="one">%s апликација може да се ажурира</item>
+        <item quantity="other">%s апликации можат да се ажурираат</item>
+    </plurals>
+    <!-- Shown beside a waiting queue, counting the apps not in it yet -->
+    <plurals name="repatch_available_more_count">
+        <item quantity="one">уште %s апликација може да се ажурира</item>
+        <item quantity="other">уште %s апликации можат да се ажурираат</item>
     </plurals>
     <plurals name="batch_skipped_summary">
         <item quantity="one">Пропуштена %s апликација</item>
         <item quantity="other">Пропуштени %s апликации</item>
+    </plurals>
+    <plurals name="settings_system_import_skipped_sources">
+        <item quantity="one">Импортирано, освен за селекциите одн %s извор кој не е додаден на овој уред</item>
+        <item quantity="other">Импортирано, освен за селекциите од %s извори кои не се додадени на овој уред</item>
     </plurals>
     <plurals name="home_app_info_repatch_cleaned_invalid_data">
         <item quantity="one">Отстранета %s застарена поправка од зачуваниот избор</item>

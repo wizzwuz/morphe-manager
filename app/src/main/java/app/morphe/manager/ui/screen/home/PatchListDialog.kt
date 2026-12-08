@@ -61,6 +61,7 @@ internal class PatchListSection(
  * @param notice Shown above the list, for what the user should know before reading it.
  * @param onExpertBadgeClick Marks the patches left out by default, and explains the mark.
  * @param headerActions What the list's owner offers in the header, ahead of the filter.
+ * @param initialSection Key of the block the filter opens on, the whole list where null.
  */
 @Composable
 internal fun DialogHostScope.PatchListDialog(
@@ -72,20 +73,15 @@ internal fun DialogHostScope.PatchListDialog(
     saveStateKey: String,
     onDismiss: () -> Unit,
     initialQuery: String = "",
+    initialSection: String? = null,
     accentColor: Color? = null,
     notice: (@Composable () -> Unit)? = null,
     onExpertBadgeClick: (() -> Unit)? = null,
     headerActions: @Composable RowScope.() -> Unit = {}
 ) {
-    val search = rememberSearchFieldState()
-    LaunchedEffect(Unit) {
-        if (initialQuery.isNotBlank()) {
-            search.toggle()
-            search.query = initialQuery
-        }
-    }
+    val search = rememberSearchFieldState(initialQuery = initialQuery)
 
-    var selectedKey by remember { mutableStateOf<String?>(null) }
+    var selectedKey by remember { mutableStateOf(initialSection) }
     var showFilterPanel by remember { mutableStateOf(false) }
     // A block the list no longer holds cannot stay picked, or the filter would hide everything
     val selected = selectedKey?.takeIf { key -> sections.any { it.key == key } }
@@ -148,8 +144,7 @@ internal fun DialogHostScope.PatchListDialog(
                             versions = headerTarget.versions.orEmpty().toList(),
                             experimental = headerTarget.experimentalVersions.orEmpty(),
                             expanded = expanded,
-                            onToggle = { expanded = !expanded },
-                            accentColor = accentColor
+                            onToggle = { expanded = !expanded }
                         )
                     }
                 }
@@ -208,11 +203,7 @@ internal fun DialogHostScope.PatchListDialog(
             val listState = rememberLazyListState()
             // The list otherwise holds on to whichever row led it, which another block leaves
             // somewhere in the middle, so picking one starts the list over from its top
-            val headerCollapse = LocalDialogHeaderCollapse.current
-            LaunchedEffect(selected) {
-                listState.scrollToItem(0)
-                headerCollapse?.unfold()
-            }
+            LaunchedEffect(selected) { listState.scrollToItem(0) }
             DialogLazyList(
                 modifier = Modifier.fillMaxSize(),
                 state = listState,
@@ -258,8 +249,7 @@ internal fun DialogHostScope.PatchListDialog(
                                         versions = targetVersions,
                                         experimental = target?.experimentalVersions.orEmpty(),
                                         expanded = versionsExpanded,
-                                        onToggle = { versionsExpanded = !versionsExpanded },
-                                        accentColor = section.accentColor
+                                        onToggle = { versionsExpanded = !versionsExpanded }
                                     )
                                 }
                             } else null,
@@ -397,7 +387,7 @@ internal fun PatchItemCard(
     }
 
     val options = patch.options.orEmpty()
-    val compatible = patch.compatiblePackages?.firstOrNull { it.packageName == packageName }
+    val compatible = packageName?.let(patch::targetFor)
     // A universal patch has none, and most others share the versions their block names above them
     val versions = compatible?.versions.orEmpty().takeIf { it != commonVersions }.orEmpty().toList()
     val isExpertOnly = !patch.include && onExpertBadgeClick != null
@@ -410,6 +400,7 @@ internal fun PatchItemCard(
         onClick = if (options.isNotEmpty()) {
             { expandOptions = !expandOptions }
         } else null,
+        foldsOnClick = true,
         modifier = modifier,
         showBorder = true,
         borderColor = appAccentBorder(accentColor),
@@ -507,17 +498,16 @@ internal fun PatchItemCard(
 /**
  * The versions an app is patched at: the first, then the rest behind a badge that folds them out,
  * one after another. Emitted into the caller's row, so a card keeps its other badges beside them.
- *
- * @param accentColor Color of the header, block or card the badges belong to, see [PatchVersionBadge].
+ * They wear the color of the header, block or card they belong to, see [LocalAccent].
  */
 @Composable
 private fun VersionBadges(
     versions: List<String>,
     experimental: Set<String>,
     expanded: Boolean,
-    onToggle: () -> Unit,
-    accentColor: Color? = LocalAccent.current
+    onToggle: () -> Unit
 ) {
+    val accentColor = LocalAccent.current
     versions.forEachIndexed { index, version ->
         // The first version stands from the start, and only the ones folding out animate
         FoldingBadge(visible = index == 0 || expanded, order = index - 1) {
@@ -584,7 +574,7 @@ private fun PatchVersionBadge(
 private fun commonTargetOf(patches: List<PatchInfo>, packageName: String?): CompatiblePackage? {
     if (packageName == null) return null
     return patches
-        .mapNotNull { patch -> patch.compatiblePackages?.firstOrNull { it.packageName == packageName } }
+        .mapNotNull { patch -> patch.targetFor(packageName) }
         .filter { !it.versions.isNullOrEmpty() }
         .groupBy { it.versions }
         .maxByOrNull { (_, entries) -> entries.size }

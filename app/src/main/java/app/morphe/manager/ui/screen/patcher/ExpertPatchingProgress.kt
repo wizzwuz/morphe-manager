@@ -20,13 +20,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -34,8 +36,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import app.morphe.manager.R
 import app.morphe.manager.patcher.logger.LogLevel
 import app.morphe.manager.patcher.logger.logField
@@ -75,17 +75,14 @@ import app.morphe.manager.patcher.worker.PatcherWorker.Companion.RUNTIME_ART
 import app.morphe.manager.patcher.worker.PatcherWorker.Companion.RUNTIME_JVM
 import app.morphe.manager.ui.model.PatchProgressSource
 import app.morphe.manager.ui.model.State
-import app.morphe.manager.ui.screen.patcher.game.MiniGameContent
-import app.morphe.manager.ui.screen.patcher.game.MiniGameState
 import app.morphe.manager.ui.screen.shared.*
 import app.morphe.manager.ui.screen.shared.Animations
 import app.morphe.manager.ui.theme.MorpheBrandTeal
 import app.morphe.manager.util.formatBytesForReport
 import app.morphe.manager.util.formatCount
 import app.morphe.manager.util.formatKibibytesPerSecond
+import app.morphe.manager.util.isSlowPatchingDevice
 import app.morphe.patcher.PatcherTask
-import com.composables.icons.materialsymbols.MaterialSymbols
-import com.composables.icons.materialsymbols.rounded.*
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -373,21 +370,13 @@ internal class LogItemAccumulator(
 }
 
 /**
- * Converts the full raw log list into display [LogItem]s in a single stateful pass.
- *
- * Lines that carry metadata for the banner/summary cards (Runtime, heap limit,
- * heap-after-patching) are consumed and never emitted as plain [LogItem.Entry]s.
- */
-internal fun List<Pair<LogLevel, String>>.toLogItems(): List<LogItem> {
-    val accumulator = LogItemAccumulator()
-    return accumulator.appendAll(this).toList()
-}
-
-/**
  * Expert mode patching screen.
  *
  * Shows a horizontal linear progress bar, step pipeline, and real-time log
  * output sourced directly from [PatchProgressSource.logs].
+ *
+ * @param stepLabel Shown in place of the step the run is on, for a queue to say what it is busy
+ *   with once the run it shows is over.
  */
 @Composable
 fun ExpertPatchingInProgress(
@@ -396,23 +385,15 @@ fun ExpertPatchingInProgress(
     patchProgress: PatchProgressSource,
     packageName: String? = null,
     patcherSucceeded: Boolean? = null,
-    miniGameState: MiniGameState,
     queueHeader: (@Composable () -> Unit)? = null,
+    stepLabel: String? = null,
     onCancelClick: () -> Unit,
-    resultButton: ResultButton = ResultButton.Install,
-    onResultClick: () -> Unit = {}
+    onGamesClick: (() -> Unit)? = null
 ) {
     val (completed, total) = patchesProgress
-    val rawLogs = patchProgress.logs
-    val initialIndex = (rawLogs.size - 1).coerceAtLeast(0)
+    val initialIndex = (patchProgress.logs.size - 1).coerceAtLeast(0)
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     val windowSize = rememberWindowSize()
-    val copyToClipboard = rememberCopyToClipboard()
-
-    // Formats all raw log entries as plain text for clipboard
-    fun buildLogsText(): String = rawLogs.joinToString(separator = "\n") { (level, message) ->
-        "[${level.name}] $message"
-    }
 
     LaunchedEffect(patchProgress, patcherSucceeded) {
         var lastScrollTime = 0L
@@ -427,15 +408,18 @@ fun ExpertPatchingInProgress(
                         delay(50.milliseconds)
                     }
                     val targetIndex = (patchProgress.logItems.size - 1).coerceAtLeast(0)
-                    listState.animateScrollToItem(targetIndex)
+                    // A slow device has no CPU time to spare for scrolling there while patching
+                    if (patcherSucceeded == null && isSlowPatchingDevice) {
+                        listState.scrollToItem(targetIndex)
+                    } else {
+                        listState.animateScrollToItem(targetIndex)
+                    }
                     lastScrollTime = System.currentTimeMillis()
                 }
             }
     }
 
     val landscape = isLandscape()
-    // The app's own color marks what is being patched, on the bar and the log panel alike
-    val appColor = packageName?.let { rememberAppColor(it) }
 
     // The same bar in both orientations: only where it hangs and its padding differ, so it is
     // written once rather than kept in step across two branches
@@ -444,13 +428,9 @@ fun ExpertPatchingInProgress(
             horizontalPadding = horizontalPadding,
             showCancelButton = patcherSucceeded == null,
             showHomeButton = false,
-            resultButton = resultButton.takeIf { patcherSucceeded == true },
-            showCopyLogsButton = true,
             onCancelClick = onCancelClick,
-            onResultClick = onResultClick,
-            onCopyLogsClick = {
-                copyToClipboard(buildLogsText())
-            }
+            // A run that is over is on its way to the result screen
+            onGamesClick = onGamesClick?.takeIf { patcherSucceeded == null }
         )
     }
 
@@ -462,17 +442,15 @@ fun ExpertPatchingInProgress(
             total = total,
             patchProgress = patchProgress,
             packageName = packageName,
-            accentColor = appColor,
             patcherSucceeded = patcherSucceeded,
-            showScreenLabel = queueHeader == null
+            showScreenLabel = queueHeader == null,
+            stepLabel = stepLabel
         )
     }
     val logPanel: @Composable (Modifier) -> Unit = { panelModifier ->
         ExpertLogPanel(
             patchProgress = patchProgress,
             listState = listState,
-            miniGameState = miniGameState,
-            accentColor = appColor,
             modifier = panelModifier
         )
     }
@@ -570,9 +548,9 @@ private fun ExpertProgressHeader(
     total: Int,
     patchProgress: PatchProgressSource,
     packageName: String? = null,
-    accentColor: Color? = null,
     patcherSucceeded: Boolean? = null,
-    showScreenLabel: Boolean = true
+    showScreenLabel: Boolean = true,
+    stepLabel: String? = null
 ) {
     // Keyed on the run: a queue swaps in a new source without leaving composition
     val currentStep by remember(patchProgress) {
@@ -616,17 +594,19 @@ private fun ExpertProgressHeader(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CrossfadeText(
-                        text = runningTask?.let { stringResource(it.labelRes) }
+                        text = stepLabel
+                            ?: runningTask?.let { stringResource(it.labelRes) }
                             ?: currentStep?.name
                             ?: stringResource(R.string.patcher_success_title),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
-                        color = usableAppAccent(accentColor) ?: MaterialTheme.colorScheme.primary,
+                        color = LocalAccent.current ?: MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
-                        transitionSpec = Animations.fadeCrossfade(300),
-                        label = "expert_step_name"
+                        transitionSpec = { Animations.fadeCrossfade(300)(this) using null },
+                        label = "expert_step_name",
+                        animated = !isSlowPatchingDevice
                     )
 
                     CountBadge(
@@ -643,11 +623,9 @@ private fun ExpertProgressHeader(
                 }
             }
 
-            // The simple mode's wave laid flat, so both modes show progress alike. [progress]
-            // arrives already eased by [rememberDisplayedPatchProgress], so it is drawn as is
-            WavyProgressBar(
+            // The simple mode's ring laid flat, so both modes show progress alike
+            PatchingProgressBar(
                 progress = progress,
-                accentColor = accentColor,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -717,38 +695,25 @@ private val PatcherTask.labelRes: Int
         PatcherTask.WRITING_APK -> R.string.patcher_task_writing_apk
     }
 
-private const val LOG_PANEL_TAB_LOGS = 0
-private const val LOG_PANEL_TAB_GAMES = 1
-
-/**
- * Scrollable log panel backed directly by [PatchProgressSource.logs].
- * Tabs over it switch between the logs and the mini-game, by a tap or a swipe.
- */
+/** Scrollable log panel backed directly by [PatchProgressSource.logs]. */
 @Composable
 private fun ExpertLogPanel(
     modifier: Modifier = Modifier,
     patchProgress: PatchProgressSource,
-    listState: LazyListState,
-    miniGameState: MiniGameState,
-    accentColor: Color? = null
+    listState: LazyListState
 ) {
     val logItems = patchProgress.logItems
     // Decoration only: the log's own colors keep telling warnings and errors apart
-    val appAccent = usableAppAccent(accentColor)
+    val appAccent = LocalAccent.current
     val dotColor = appAccent ?: MorpheBrandTeal
-    val totalLogs = patchProgress.totalLogCount
 
-    var activeTab by rememberSaveable { mutableIntStateOf(LOG_PANEL_TAB_LOGS) }
-    LaunchedEffect(activeTab) {
-        if (activeTab != LOG_PANEL_TAB_GAMES) miniGameState.pauseActiveGame()
-    }
-    // Waits behind its pause overlay while the manager is away, rather than playing on the
-    // moment it is back, before the player has their eyes on it again
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { miniGameState.pauseActiveGame() }
-    // Lines there were when the logs were last in view, so the tab can say the run moved on
-    var seenLogCount by rememberSaveable { mutableIntStateOf(totalLogs) }
-    LaunchedEffect(activeTab, totalLogs) {
-        if (activeTab == LOG_PANEL_TAB_LOGS) seenLogCount = totalLogs
+    // A queue swaps in the run of its next app, whose log eases in where the last one stood
+    // rather than replacing it at once. A slow device has no CPU time to spare for that
+    val logAlpha = remember { Animatable(1f) }
+    LaunchedEffect(patchProgress) {
+        if (isSlowPatchingDevice) return@LaunchedEffect
+        logAlpha.snapTo(0f)
+        logAlpha.animateTo(1f, tween(Defaults.ANIMATION_DURATION))
     }
 
     Surface(
@@ -758,87 +723,52 @@ private fun ExpertLogPanel(
         tonalElevation = 2.dp,
         border = CardBorder.of(appAccentBorder(appAccent))
     ) {
-        // Handed to the log cards, which a queue renders without the screen's own accent around them
-        ProvideAccent(appAccent) {
-            SegmentedTabs(
-                options = listOf(
-                    SegmentedTab(
-                        label = stringResource(R.string.patcher_tab_logs),
-                        icon = MaterialSymbols.Rounded.Terminal,
-                        badge = activeTab != LOG_PANEL_TAB_LOGS && totalLogs > seenLogCount
-                    ),
-                    SegmentedTab(
-                        label = stringResource(R.string.patcher_tab_game),
-                        icon = MaterialSymbols.Rounded.Sports_esports
-                    )
-                ),
-                selectedIndex = activeTab,
-                onSelect = { activeTab = it },
-                spacing = 0.dp,
-                compact = true,
-                fillHeight = true,
-                selectorPadding = PaddingValues(
-                    start = PatcherCardPadding,
-                    top = PatcherCardPadding,
-                    end = PatcherCardPadding
-                ),
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                // A game in play takes the drags over it, the picker has none of its own
-                pageSwipeEnabled = { page -> page != LOG_PANEL_TAB_GAMES || !miniGameState.hasOpenGame },
-                modifier = Modifier.fillMaxSize()
-            ) { tab ->
-                when (tab) {
-                    LOG_PANEL_TAB_GAMES -> MiniGameContent(state = miniGameState)
-                    else -> {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScrollFade(listState),
-                            contentPadding = PaddingValues(vertical = PatcherCardMargin)
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = logAlpha.value }
+                .verticalScrollFade(listState),
+            contentPadding = PaddingValues(vertical = PatcherCardMargin)
+        ) {
+            if (logItems.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(Defaults.SpaceSmall)
                         ) {
-                            if (logItems.isEmpty()) {
-                                item {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 48.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(Defaults.SpaceSmall)
-                                        ) {
-                                            // Nothing is going to arrive for a run whose log died
-                                            // with its process, so the live dot would be a lie
-                                            if (!patchProgress.logsLost) {
-                                                LiveIndicatorDot(color = dotColor, size = 10.dp)
-                                            }
-                                            CrossfadeText(
-                                                text = stringResource(
-                                                    if (patchProgress.logsLost) R.string.patcher_logs_lost
-                                                    else R.string.patcher_logs_waiting
-                                                ),
-                                                style = MaterialTheme.typography.bodySmall
-                                                    .copy(fontFamily = FontFamily.Monospace),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    .copy(alpha = 0.45f),
-                                                textAlign = TextAlign.Center
-                                            )
-                                        }
-                                    }
-                                }
+                            // Nothing is going to arrive for a run whose log died
+                            // with its process, so the live dot would be a lie
+                            if (!patchProgress.logsLost) {
+                                LiveIndicatorDot(color = dotColor, size = 10.dp)
                             }
-
-                            items(
-                                count = logItems.size,
-                                key = { index -> index }
-                            ) { index ->
-                                LogItemContent(logItems[index])
-                            }
+                            CrossfadeText(
+                                text = stringResource(
+                                    if (patchProgress.logsLost) R.string.patcher_logs_lost
+                                    else R.string.patcher_logs_waiting
+                                ),
+                                style = MaterialTheme.typography.bodySmall
+                                    .copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    .copy(alpha = 0.45f),
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
                 }
+            }
+
+            items(
+                count = logItems.size,
+                key = { index -> index }
+            ) { index ->
+                LogItemContent(logItems[index])
             }
         }
     }
@@ -848,7 +778,7 @@ private fun ExpertLogPanel(
  * Dispatches a [LogItem] to the appropriate composable.
  */
 @Composable
-private fun LogItemContent(item: LogItem) {
+internal fun LogItemContent(item: LogItem) {
     when (item) {
         is LogItem.StartBanner -> StartBannerCard(item)
         is LogItem.SuccessSummary -> SuccessSummaryCard(item)
@@ -1167,36 +1097,74 @@ private fun BannerFieldCell(
 @Composable
 private fun LogEntryRow(level: LogLevel, message: String) {
     val colors = logLevelColors(level)
+    LogLine(
+        badge = level.logBadge,
+        message = message,
+        textColor = colors.text,
+        badgeBackground = colors.badgeBg,
+        rowBackground = colors.rowBg
+    )
+}
 
+/**
+ * A line of a log under the mark heading it: its level in the log itself, or its place among
+ * lines listed on their own.
+ *
+ * @param widestBadge The widest mark of the list the line belongs to, which every mark of it is
+ *   as wide as, so the messages start on one line under marks of different lengths.
+ */
+@Composable
+internal fun LogLine(
+    badge: String,
+    message: String,
+    widestBadge: String = badge,
+    textColor: Color = MaterialTheme.colorScheme.onSurface,
+    badgeBackground: Color = neutralVeil(),
+    rowBackground: Color = Color.Unspecified
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (colors.rowBg != Color.Unspecified) Modifier.background(colors.rowBg) else Modifier)
+            .then(if (rowBackground != Color.Unspecified) Modifier.background(rowBackground) else Modifier)
             .padding(horizontal = PatcherCardPadding, vertical = PatcherCardMargin),
         horizontalArrangement = Arrangement.spacedBy(Defaults.SpaceSmall),
         verticalAlignment = Alignment.Top
     ) {
-        Surface(shape = RoundedCornerShape(Defaults.CornerExtraSmall), color = colors.badgeBg) {
-            Text(
-                text = level.logBadge,
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                color = colors.text,
+        Surface(shape = RoundedCornerShape(Defaults.CornerExtraSmall), color = badgeBackground) {
+            Box(
                 modifier = Modifier.padding(horizontal = Defaults.SpaceExtraSmall, vertical = 2.dp),
-                fontSize = 10.sp
-            )
+                contentAlignment = Alignment.Center
+            ) {
+                // Neither drawn nor read out, only there to hold the mark as wide as the widest
+                if (widestBadge != badge) {
+                    LogBadgeText(widestBadge, textColor, Modifier.alpha(0f).clearAndSetSemantics { })
+                }
+                LogBadgeText(badge, textColor)
+            }
         }
 
         Text(
             text = message,
             style = MaterialTheme.typography.bodySmall,
             fontFamily = FontFamily.Monospace,
-            color = colors.text.copy(alpha = 0.85f),
+            color = textColor.copy(alpha = 0.85f),
             lineHeight = 17.sp,
             fontSize = 12.sp
         )
     }
+}
+
+@Composable
+private fun LogBadgeText(text: String, color: Color, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        modifier = modifier,
+        style = MaterialTheme.typography.labelSmall,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Bold,
+        color = color,
+        fontSize = 10.sp
+    )
 }
 
 private data class LogEntryColors(val rowBg: Color, val badgeBg: Color, val text: Color)
@@ -1237,9 +1205,17 @@ private val LogLevel.logBadge: String
         LogLevel.ERROR -> "E"
     }
 
-/** Pulsing dot of the empty log panel, in the color of the app being patched, while logs are awaited. */
+/**
+ * Pulsing dot of the empty log panel, in the color of the app being patched, while logs are awaited.
+ * It does not pulse on a slow device.
+ */
 @Composable
 private fun LiveIndicatorDot(color: Color, size: Dp) {
+    if (isSlowPatchingDevice) {
+        Box(modifier = Modifier.size(size).drawBehind { drawCircle(color = color) })
+        return
+    }
+
     val alpha = rememberInfiniteTransition(label = "live_dot").animateFloat(
         initialValue = 0.25f,
         targetValue = 1f,

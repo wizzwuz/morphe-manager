@@ -7,11 +7,13 @@ package app.morphe.manager.domain.manager
 
 import android.os.Build
 import android.util.Log
+import app.morphe.manager.domain.bundles.BundledAppTarget
 import app.morphe.manager.domain.bundles.PatchSourceHeaders
 import app.morphe.manager.network.api.ReleaseAPI
 import app.morphe.manager.util.KnownApps
+import app.morphe.manager.util.LOG_TAG
 import app.morphe.manager.util.MORPHE_API_URL
-import app.morphe.manager.util.tag
+import app.morphe.patcher.patch.FormFactor
 import io.ktor.http.encodeURLPath
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URI
@@ -34,37 +36,60 @@ class DownloadUrlResolver(private val releaseAPI: ReleaseAPI) {
      * @param patchSources The sources the app is patched from, see
      *   [app.morphe.manager.domain.repository.PatchBundleRepository.patchSourceHeaders]. The API
      *   counts requests by them.
+     * @param target The source version [version] comes from, see [apiSearchUrl].
      */
-    suspend fun resolve(packageName: String, version: String?, patchSources: PatchSourceHeaders? = null): String =
+    suspend fun resolve(
+        packageName: String,
+        version: String?,
+        patchSources: PatchSourceHeaders? = null,
+        target: BundledAppTarget? = null
+    ): String =
         // The instructions wait on this, so a host that never answers has to end the wait itself
-        withTimeoutOrNull(RESOLVE_TIMEOUT) { follow(packageName, version, patchSources) } ?: run {
-            Log.w(tag, "Timed out resolving the download page")
+        withTimeoutOrNull(RESOLVE_TIMEOUT) { follow(packageName, version, patchSources, target) } ?: run {
+            Log.w(LOG_TAG, "Timed out resolving the download page")
             webSearchUrl(packageName, version)
         }
 
-    private suspend fun follow(packageName: String, version: String?, patchSources: PatchSourceHeaders?): String {
-        val searchUrl = apiSearchUrl(packageName, version)
-        Log.d(tag, "Using search url: $searchUrl")
+    private suspend fun follow(
+        packageName: String,
+        version: String?,
+        patchSources: PatchSourceHeaders?,
+        target: BundledAppTarget?
+    ): String {
+        val searchUrl = apiSearchUrl(packageName, version, target)
+        Log.d(LOG_TAG, "Using search url: $searchUrl")
 
         var resolved = releaseAPI.resolveRedirect(searchUrl, patchSources) ?: run {
-            Log.w(tag, "No redirect location for: $searchUrl")
+            Log.w(LOG_TAG, "No redirect location for: $searchUrl")
             return webSearchUrl(packageName, version)
         }
 
         repeat(MAX_REDIRECTS) {
             // A URL that redirects nowhere is the end of the chain
             val next = releaseAPI.resolveRedirect(resolved, patchSources) ?: return finalUrl(resolved, packageName, version)
-            Log.i(tag, "Following redirect to: $next")
+            Log.i(LOG_TAG, "Following redirect to: $next")
             resolved = next
         }
 
-        Log.w(tag, "Gave up after $MAX_REDIRECTS redirects")
+        Log.w(LOG_TAG, "Gave up after $MAX_REDIRECTS redirects")
         return webSearchUrl(packageName, version)
     }
 
-    /** The unfollowed API URL, standing in for the destination until [resolve] has one. */
-    fun apiSearchUrl(packageName: String, version: String?): String {
-        val query = "$packageName~${version ?: "any"}~${Build.SUPPORTED_ABIS.first()}".encodeURLPath()
+    /**
+     * The unfollowed API URL, standing in for the destination until [resolve] has one.
+     *
+     * @param target The source version [version] comes from. Its build code for the most preferred
+     *   ABI of this device it declares one for and its form factor, other than a phone, are added
+     *   to the query, so the API answers with that build. Ignored when it is for another version.
+     */
+    fun apiSearchUrl(packageName: String, version: String?, target: BundledAppTarget? = null): String {
+        val forVersion = target?.takeIf { version != null && it.target.version == version }
+        val build = forVersion?.abiBuild(Build.SUPPORTED_ABIS)
+        // The API reads the build code as the build of the architecture before it
+        val parts = mutableListOf(packageName, version ?: "any", build?.abi ?: Build.SUPPORTED_ABIS.first())
+        build?.let { parts += it.versionCode.toString() }
+        forVersion?.formFactor?.takeIf { it != FormFactor.MOBILE }?.let { parts += it.name.lowercase() }
+        val query = parts.joinToString("~").encodeURLPath()
         return "$MORPHE_API_URL/v2/web-search/$query"
     }
 
@@ -77,7 +102,7 @@ class DownloadUrlResolver(private val releaseAPI: ReleaseAPI) {
         }
         val versionPart = version?.let { "\"$it\"" } ?: ""
         val query = "\"$packageName\" $versionPart $architecture $SEARCH_SITES"
-        Log.d(tag, "Using search query: $query")
+        Log.d(LOG_TAG, "Using search query: $query")
         return "https://google.com/search?q=${URLEncoder.encode(query, "UTF-8")}&udm=14"
     }
 
@@ -88,7 +113,7 @@ class DownloadUrlResolver(private val releaseAPI: ReleaseAPI) {
         val uri = runCatching { URI(url) }.getOrNull() ?: return url
         val onUptodown = uri.host?.lowercase()?.endsWith("uptodown.com") == true
         if (onUptodown && !uri.path.orEmpty().trimEnd('/').endsWith("-x")) {
-            Log.w(tag, "Uptodown link lost its build, searching instead: $url")
+            Log.w(LOG_TAG, "Uptodown link lost its build, searching instead: $url")
             return webSearchUrl(packageName, version)
         }
         return url

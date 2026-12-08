@@ -1,8 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Under the title of the contributors, how many are listed for the period picked -->
+    <plurals name="contributor_count">
+        <item quantity="one">%s بەکارهێنەر</item>
+        <item quantity="other">%s بەکارهێنەر</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="one">%s پینە</item>
         <item quantity="other">%s پینەکان</item>
+    </plurals>
+    <plurals name="universal_patch_count">
+        <item quantity="one">%s پینەی جیهانی</item>
+        <item quantity="other">%s پینەی جیهانی</item>
     </plurals>
     <!-- Subtitle of the open-source licenses page: how many libraries it lists -->
     <plurals name="library_count">
@@ -39,10 +48,6 @@
     <plurals name="expert_mode_hidden_sources_notice">
         <item quantity="one">سەرچاوەی %s شاردراوەتەوە. کلیک بکە بۆ پیشاندانی</item>
         <item quantity="other">%s سەرچاوە شاراوەن. کلیک بکە بۆ پیشاندان</item>
-    </plurals>
-    <plurals name="sources_search_patch_matches">
-        <item quantity="one">%s پینی گونجاو</item>
-        <item quantity="other">%s پینی گونجاو</item>
     </plurals>
     <plurals name="source_count">
         <item quantity="one">%s سەرچاوە</item>
@@ -88,21 +93,44 @@
         <item quantity="one">%s بەرنامە ئامادەیە بۆ پاتچ کردن</item>
         <item quantity="other">%s بەرنامە ئامادەن بۆ پاتچ کردن</item>
     </plurals>
+    <!-- Badge on an app of a finished queue and value of the report row on a result: how many warnings the patching logged -->
+    <plurals name="patcher_warning_count">
+        <item quantity="one">%s ئاگاداری</item>
+        <item quantity="other">%s ئاگاداری</item>
+    </plurals>
+    <!-- Notice on a finished queue: how many of its apps were patched with warnings -->
+    <plurals name="batch_patch_warned_count">
+        <item quantity="one">%s ئەپ بە ئاگاداری پاتچ کرا</item>
+        <item quantity="other">%s ئەپ بە ئاگاداری پاتچ کران</item>
+    </plurals>
+    <plurals name="batch_patch_left_out_count">
+        <item quantity="one">%s ئەپڵیکەیشن بەجێدەهێڵرێت تاوەکو APKـێکی هەبێت کە بتوانرێت لێی پاتچ بکرێت</item>
+        <item quantity="other">%s ئەپڵیکەیشن بەجێدەهێڵرێن تاوەکو APKـیان هەبێت کە بتوانرێن لێیان پاتچ بکرێن</item>
+    </plurals>
     <plurals name="batch_queue_pending_count">
-        <item quantity="one">%s ئەپ لە ڕیزبەندی چاککردنەکاندایە</item>
-        <item quantity="other">%s ئەپ لە ڕیزبەندی چاککردنەکاندایە</item>
+        <item quantity="one">%s ئەپ لە ڕیزبەندییەکەدایە</item>
+        <item quantity="other">%s ئەپ لە ڕیزبەندییەکەدایە</item>
     </plurals>
     <plurals name="home_alerts_snoozed_count">
         <item quantity="one">%s ئاگادارکردنەوەی شاراوە، کلیک بکە بۆ پیشاندانی</item>
         <item quantity="other">%s ئاگادارکردنەوەی شاردراوە، کلیک بکە بۆ پیشاندانیان</item>
     </plurals>
     <plurals name="repatch_available_count">
-        <item quantity="one">%s ئەپ دەکرێت دووبارە پاتچ بکرێتەوە</item>
-        <item quantity="other">%s ئەپ دەکرێت دووبارە پاتچ بکرێنەوە</item>
+        <item quantity="one">%s ئەپ دەکرێت نوێبکرێتەوە</item>
+        <item quantity="other">%s ئەپ دەکرێت نوێبکرێتەوە</item>
+    </plurals>
+    <!-- Shown beside a waiting queue, counting the apps not in it yet -->
+    <plurals name="repatch_available_more_count">
+        <item quantity="one">%s ئەپی تریش دەکرێت نوێبکرێتەوە</item>
+        <item quantity="other">%s ئەپی تریش دەکرێت نوێبکرێتەوە</item>
     </plurals>
     <plurals name="batch_skipped_summary">
         <item quantity="one">%s بەرنامە پشتگوێ خرا</item>
         <item quantity="other">%s ئەپ بەجێهێژرا</item>
+    </plurals>
+    <plurals name="settings_system_import_skipped_sources">
+        <item quantity="one">هاوێنرا، جگە لە هەڵبژاردنەکانی %s سەرچاوە کە لەم ئامێرەدا نەزیادکراوە</item>
+        <item quantity="other">هاوێنرا، جگە لە هەڵبژاردنەکانی %s سەرچاوە کە لەم ئامێرەدا نەزیادکراون</item>
     </plurals>
     <plurals name="home_app_info_repatch_cleaned_invalid_data">
         <item quantity="one">سڕینەوەی %s پینەی بەسەرچوو لە هەڵبژاردنی پاشەکەوتکراوەوە</item>

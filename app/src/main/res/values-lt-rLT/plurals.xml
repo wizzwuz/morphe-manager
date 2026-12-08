@@ -1,10 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Under the title of the contributors, how many are listed for the period picked -->
+    <plurals name="contributor_count">
+        <item quantity="one">%s vartotojas</item>
+        <item quantity="few">%s vartotojai</item>
+        <item quantity="many">%s vartotojų</item>
+        <item quantity="other">%s vartotojų</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="one">%s pataisa</item>
         <item quantity="few">%s pataisos</item>
         <item quantity="many">%s pataisos</item>
         <item quantity="other">%s pataisų</item>
+    </plurals>
+    <plurals name="universal_patch_count">
+        <item quantity="one">%s univeralus pataisymas</item>
+        <item quantity="few">%s universalūs pataisymax</item>
+        <item quantity="many">%s universalūs pataisymax</item>
+        <item quantity="other">%s universalūs pataisymax</item>
     </plurals>
     <!-- Subtitle of the open-source licenses page: how many libraries it lists -->
     <plurals name="library_count">
@@ -57,12 +70,6 @@
         <item quantity="few">%s šaltiniai paslėpti. Palieskite norint parodyti</item>
         <item quantity="many">%s šaltinio paslėpta. Palieskite norint parodyti</item>
         <item quantity="other">%s šaltinių paslėpta. Palieskite norint parodyti</item>
-    </plurals>
-    <plurals name="sources_search_patch_matches">
-        <item quantity="one">%s atitinkanti pataisa</item>
-        <item quantity="few">%s atitinkančios pataisos</item>
-        <item quantity="many">%s atitinkančių pataisų</item>
-        <item quantity="other">%s atitinkančių pataisų</item>
     </plurals>
     <plurals name="source_count">
         <item quantity="one">%s šaltinis</item>
@@ -130,11 +137,31 @@
         <item quantity="many">%s programų paruošta pataisymui</item>
         <item quantity="other">%s programų paruošta pataisymui</item>
     </plurals>
+    <!-- Badge on an app of a finished queue and value of the report row on a result: how many warnings the patching logged -->
+    <plurals name="patcher_warning_count">
+        <item quantity="one">%s įspėjimas</item>
+        <item quantity="few">%s įspėjimai</item>
+        <item quantity="many">%s įspėjimų</item>
+        <item quantity="other">%s įspėjimų</item>
+    </plurals>
+    <!-- Notice on a finished queue: how many of its apps were patched with warnings -->
+    <plurals name="batch_patch_warned_count">
+        <item quantity="one">%s programėlė sureguliuota su įspėjimais</item>
+        <item quantity="few">%s programėlės sureguliuotos su įspėjimais</item>
+        <item quantity="many">%s programėlių sureguliuota su įspėjimais</item>
+        <item quantity="other">%s programėlių sureguliuota su įspėjimais</item>
+    </plurals>
+    <plurals name="batch_patch_left_out_count">
+        <item quantity="one">%s programėlė bus praleista, kol jos bus APK, iš kurios galima bus atlikti pataisymą</item>
+        <item quantity="few">%s programėlės bus praleistos, kol jos bus APK, iš kurios galima bus atlikti pataisymą</item>
+        <item quantity="many">%s programėlių bus praleistos, kol jos bus APK, iš kurios galima bus atlikti pataisymą</item>
+        <item quantity="other">%s programėlių bus praleistos, kol jos bus APK, iš kurios galima bus atlikti pataisymą</item>
+    </plurals>
     <plurals name="batch_queue_pending_count">
-        <item quantity="one">%s app queued for patching</item>
-        <item quantity="few">%s apps queued for patching</item>
-        <item quantity="many">%s apps queued for patching</item>
-        <item quantity="other">%s apps queued for patching</item>
+        <item quantity="one">%s programa eilėje</item>
+        <item quantity="few">%s programos eilėje</item>
+        <item quantity="many">%s programų eilėje</item>
+        <item quantity="other">%s programos eilėje</item>
     </plurals>
     <plurals name="home_alerts_snoozed_count">
         <item quantity="one">%s paslėptas pranešimas, bakstelėkite norėdami jį rodyti</item>
@@ -143,16 +170,29 @@
         <item quantity="other">%s paslėptų pranešimų, bakstelėkite norėdami juos rodyti</item>
     </plurals>
     <plurals name="repatch_available_count">
-        <item quantity="one">%s programa gali būti pataisyta iš naujo</item>
-        <item quantity="few">%s programos gali būti pataisytos iš naujo</item>
-        <item quantity="many">%s programų gali būti pataisyta iš naujo</item>
-        <item quantity="other">%s programų gali būti pataisyta iš naujo</item>
+        <item quantity="one">%s programą galima atnaujinti</item>
+        <item quantity="few">%s programas galima atnaujinti</item>
+        <item quantity="many">%s programų galima atnaujinti</item>
+        <item quantity="other">%s programas galima atnaujinti</item>
+    </plurals>
+    <!-- Shown beside a waiting queue, counting the apps not in it yet -->
+    <plurals name="repatch_available_more_count">
+        <item quantity="one">dar %s programą galima atnaujinti</item>
+        <item quantity="few">dar %s programėles galima atnaujinti</item>
+        <item quantity="many">dar %s programėlių galima atnaujinti</item>
+        <item quantity="other">dar %s programėlių galima atnaujinti</item>
     </plurals>
     <plurals name="batch_skipped_summary">
         <item quantity="one">Praleista %s programa</item>
         <item quantity="few">Praleistos %s programos</item>
         <item quantity="many">Praleista %s programų</item>
         <item quantity="other">Praleista %s programų</item>
+    </plurals>
+    <plurals name="settings_system_import_skipped_sources">
+        <item quantity="one">Importuota, išskyrus %s šaltinio pasirinkimus, kurie nepridėta į šį įrenginį</item>
+        <item quantity="few">Importuota, išskyrus %s šaltinių pasirinkimus, kurie nepridėta į šį įrenginį</item>
+        <item quantity="many">Importuota, išskyrus %s šaltinių pasirinkimus, kurie nepridėta į šį įrenginį</item>
+        <item quantity="other">Importuota, išskyrus %s šaltinių pasirinkimus, kurie nepridėta į šį įrenginį</item>
     </plurals>
     <plurals name="home_app_info_repatch_cleaned_invalid_data">
         <item quantity="one">Pašalinta %s pasenusi pataisa iš išsaugotų pasirinkimų</item>

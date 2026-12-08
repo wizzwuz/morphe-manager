@@ -14,12 +14,12 @@ import android.content.pm.PackageInfo
 import android.util.Log
 import app.morphe.manager.data.platform.Filesystem
 import app.morphe.manager.data.room.AppDatabase
-import app.morphe.manager.data.room.apps.installed.AppliedPatch
 import app.morphe.manager.data.room.apps.installed.InstallType
 import app.morphe.manager.data.room.apps.installed.InstalledApp
 import app.morphe.manager.data.room.apps.installed.SelectionPayload
 import app.morphe.manager.util.PM
 import app.morphe.manager.util.PatchSelection
+import app.morphe.manager.util.appliedPatches
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.withContext
@@ -92,12 +92,24 @@ class InstalledAppRepository(
     private val pm: PM
 ) {
     private val dao = db.installedAppDao()
-    private val bundleDao = db.patchBundleDao()
 
     private val _savedPatchedApkChanges = MutableSharedFlow<Set<String>>(extraBufferCapacity = 1)
 
     /** Package names whose retained patched APK evidence changed without changing its record. */
     val savedPatchedApkChanges = _savedPatchedApkChanges.asSharedFlow()
+
+    private val _appStateChanges = MutableSharedFlow<String>(extraBufferCapacity = 16)
+
+    /**
+     * Packages whose install changed on the device in a way no record shows, so what is known
+     * about them is stale, see [notifyAppStateChanged].
+     */
+    val appStateChanges = _appStateChanges.asSharedFlow()
+
+    /** Reports [packageName] installed, removed or replaced by something that changed no record. */
+    fun notifyAppStateChanged(packageName: String) {
+        _appStateChanges.tryEmit(packageName)
+    }
 
     fun getAll() = dao.getAll().distinctUntilChanged()
 
@@ -106,18 +118,28 @@ class InstalledAppRepository(
     fun getAsFlow(packageName: String): Flow<InstalledApp?> =
         dao.getAsFlow(packageName).distinctUntilChanged()
 
-    suspend fun getAppliedPatches(packageName: String): PatchSelection =
-        dao.getPatchesSelection(packageName).mapValues { (_, patches) -> patches.toSet() }
-
     /** The sources each install was patched from, keyed by its current package name. */
     val patchedFromBundles: Flow<Map<String, Set<Int>>> =
-        dao.getAppliedBundles()
-            .map { byPackage -> byPackage.mapValues { (_, uids) -> uids.toSet() } }
+        dao.getAll()
+            .map { apps ->
+                apps.associate { it.currentPackageName to it.appliedPatches.keys }.filterValues { it.isNotEmpty() }
+            }
             .distinctUntilChanged()
 
-    suspend fun getBundleVersionsForApp(packageName: String): Map<Int, String?> =
-        dao.getBundleVersions(packageName)
-            .associate { it.bundleUid to it.version }
+    /**
+     * Records [app] installed again from its saved APK, as [packageName] by [installType], with
+     * the patches and sources it was built with, since the APK is the same build.
+     */
+    suspend fun recordReinstall(app: InstalledApp, packageName: String, installType: InstallType) =
+        save(
+            currentPackageName = packageName,
+            originalPackageName = app.originalPackageName,
+            isClone = app.isClone,
+            version = app.version,
+            installType = installType,
+            selection = app.selectionPayload,
+            patchedAt = app.patchedAt
+        )
 
     /**
      * Records an install under the package name it ended up with.
@@ -128,6 +150,7 @@ class InstalledAppRepository(
      *
      * @param isClone Whether the install is a copy the user asked for. Callers rewriting a record
      *   that already exists pass what it says, since only the run that built it knows the answer.
+     * @param patchSelection Recorded with the name and version each of its sources has now.
      */
     suspend fun addOrUpdate(
         currentPackageName: String,
@@ -136,32 +159,26 @@ class InstalledAppRepository(
         version: String,
         installType: InstallType,
         patchSelection: PatchSelection,
-        selectionPayload: SelectionPayload? = null,
         patchedAt: Long? = System.currentTimeMillis() // Default to current time for new patches
+    ) = save(
+        currentPackageName,
+        originalPackageName,
+        isClone,
+        version,
+        installType,
+        patchBundleRepository.snapshotSelection(patchSelection),
+        patchedAt
+    )
+
+    private suspend fun save(
+        currentPackageName: String,
+        originalPackageName: String,
+        isClone: Boolean,
+        version: String,
+        installType: InstallType,
+        selection: SelectionPayload?,
+        patchedAt: Long?
     ) {
-        // Get current bundle versions at the time of patching
-        val bundleVersions = patchBundleRepository.sources.first()
-            .associate { it.uid to it.version }
-
-        // Skip applied patches whose bundle uid is no longer in patch_bundles:
-        // the FK constraint would otherwise abort the entire upsert transaction.
-        // Unknown uids are still preserved in selectionPayload (JSON)
-        val knownBundleUids = bundleDao.allUids().toSet()
-        val appliedPatches = patchSelection.flatMap { (uid, patches) ->
-            if (uid !in knownBundleUids) {
-                Log.w(TAG, "Skipping applied patches for unknown bundle uid=$uid (kept in selectionPayload)")
-                return@flatMap emptyList()
-            }
-            patches.map { patch ->
-                AppliedPatch(
-                    packageName = currentPackageName,
-                    bundle = uid,
-                    patchName = patch,
-                    bundleVersion = bundleVersions[uid] // Store bundle version at patch time
-                )
-            }
-        }
-
         // Nothing names the copies of the version a record moves past, so they go with the move
         dao.get(currentPackageName)
             ?.takeIf { it.version != version }
@@ -173,12 +190,11 @@ class InstalledAppRepository(
                 originalPackageName = originalPackageName,
                 version = version,
                 installType = installType,
-                selectionPayload = selectionPayload,
+                selectionPayload = selection,
                 patchedAt = patchedAt,
                 appLabel = resolveAppLabel(currentPackageName, version),
                 isClone = isClone
-            ),
-            appliedPatches
+            )
         )
     }
 
@@ -210,8 +226,7 @@ class InstalledAppRepository(
 
     /**
      * Update only the [InstalledApp.version] of an existing record and drop the orphan
-     * patched APKs it owned at the old version path. Applied patches and selectionPayload
-     * are left untouched.
+     * patched APKs it owned at the old version path. The patches it records are left untouched.
      */
     suspend fun updateInstalledVersion(app: InstalledApp, newVersion: String) =
         withContext(Dispatchers.IO) {
@@ -290,9 +305,6 @@ class InstalledAppRepository(
             }
             deletedEverything
         }
-
-    suspend fun deleteSavedPatchedApk(installedApp: InstalledApp) =
-        deleteSavedPatchedApks(listOf(installedApp))
 
     /**
      * Deletes patched APKs no record claims, as the listing is built from records and could never offer them.

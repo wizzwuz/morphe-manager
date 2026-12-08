@@ -6,6 +6,7 @@
 package app.morphe.manager.domain.bundles
 
 import app.morphe.patcher.patch.AppTarget
+import app.morphe.patcher.patch.FormFactor
 import kotlin.test.*
 
 /**
@@ -81,5 +82,62 @@ class AppVersionStatusTest {
         assertNull(versionStatus("", target("9.13.50")))
     }
 
+    @Test
+    fun `only a version past every target is past the patches`() {
+        val targets = listOf(bundled("9.13.50"), bundled("9.12.51"))
+
+        assertTrue(targets.isPastEveryTarget("9.14.10"))
+        assertFalse(targets.isPastEveryTarget("9.13.50"))
+        assertFalse(targets.isPastEveryTarget("9.12.00"))
+    }
+
+    @Test
+    fun `nothing is past patches that take any version`() {
+        assertFalse(emptyList<BundledAppTarget>().isPastEveryTarget("9.14.10"))
+        assertFalse(listOf(bundled("9.13.50"), bundled(null)).isPastEveryTarget("9.14.10"))
+    }
+
+    @Test
+    fun `an install is measured against the versions of its own build`() {
+        val targets = listOf(
+            split(target("26.11.09.3"), FormFactor.TV),
+            split(target("26.11.09.1"), FormFactor.MOBILE)
+        )
+
+        assertNull(versionStatus("26.11.09.1", targets.forBuild(FormFactor.MOBILE).supportedFor(setOf(0))))
+        assertNull(versionStatus("26.11.09.3", targets.forBuild(FormFactor.TV).supportedFor(setOf(0))))
+        // An APK that was not read is measured against every build, as before
+        assertNotNull(versionStatus("26.11.09.1", targets.forBuild(null).supportedFor(setOf(0))))
+    }
+
+    @Test
+    fun `a source that does not split the app is measured against whatever the build`() {
+        val targets = listOf(
+            BundledAppTarget(target("22.1"), bundleUid = 0, bundleName = "TV source", formFactor = FormFactor.TV),
+            BundledAppTarget(target("7.14"), bundleUid = 1, bundleName = "Other source", formFactor = FormFactor.MOBILE)
+        )
+
+        assertEquals(targets, targets.forBuild(FormFactor.TV))
+        assertEquals(targets, targets.forBuild(FormFactor.MOBILE))
+    }
+
+    @Test
+    fun `a target naming no build covers every build`() {
+        val targets = listOf(bundled("1.0"))
+
+        assertEquals(targets, targets.forBuild(FormFactor.TV))
+    }
+
     private fun target(version: String?) = AppTarget(version = version)
+
+    private fun split(target: AppTarget, formFactor: FormFactor) = BundledAppTarget(
+        target,
+        bundleUid = 0,
+        bundleName = "Source",
+        formFactor = formFactor,
+        splitsBuilds = true
+    )
+
+    private fun bundled(version: String?) =
+        BundledAppTarget(target = target(version), bundleUid = 0, bundleName = "Source")
 }

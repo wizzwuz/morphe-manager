@@ -24,14 +24,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.morphe.manager.R
-import app.morphe.manager.domain.links.AppLinksManager
-import app.morphe.manager.domain.links.AppLinksStatus
 import app.morphe.manager.domain.manager.PreferencesManager
-import app.morphe.manager.patcher.patch.installerTypeFor
-import app.morphe.manager.ui.model.RenameWarning
 import app.morphe.manager.ui.screen.home.AppLinksDialog
 import app.morphe.manager.ui.screen.patcher.*
-import app.morphe.manager.ui.screen.patcher.game.MiniGameState
 import app.morphe.manager.ui.screen.settings.system.InstallerFlowDialogs
 import app.morphe.manager.ui.screen.shared.*
 import app.morphe.manager.ui.viewmodel.InstallViewModel
@@ -42,15 +37,8 @@ import app.morphe.manager.util.rememberDocumentSaver
 import app.morphe.manager.util.shareApks
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import kotlin.time.Duration.Companion.milliseconds
-
-/** An install held back until the user accepts that it lands beside the app rather than on it. */
-private data class HeldInstall(
-    val warning: RenameWarning,
-    val start: () -> Unit
-)
 
 /**
  * Patcher screen with progress tracking.
@@ -60,13 +48,14 @@ private data class HeldInstall(
 fun PatcherScreen(
     onBackClick: () -> Unit,
     patcherViewModel: PatcherViewModel,
-    installViewModel: InstallViewModel = koinViewModel(),
+    installViewModel: InstallViewModel,
     prefs: PreferencesManager = koinInject(),
     onBackgroundSpeedChange: (Float) -> Unit = {},
     onPatchingCompleted: () -> Unit = {},
     onStartTour: () -> Unit = {},
     onDeclineTour: () -> Unit = {},
-    onChangePatches: () -> Unit = {}
+    onChangePatches: () -> Unit = {},
+    onOpenGames: (() -> Unit)? = null
 ) {
     // Worn by everything the screen shows, its dialogs included, down to the install button
     ProvideAccent(rememberAppColor(patcherViewModel.packageName)) {
@@ -79,7 +68,8 @@ fun PatcherScreen(
             onPatchingCompleted = onPatchingCompleted,
             onStartTour = onStartTour,
             onDeclineTour = onDeclineTour,
-            onChangePatches = onChangePatches
+            onChangePatches = onChangePatches,
+            onOpenGames = onOpenGames
         )
     }
 }
@@ -94,7 +84,8 @@ private fun PatcherScreenContent(
     onPatchingCompleted: () -> Unit,
     onStartTour: () -> Unit,
     onDeclineTour: () -> Unit,
-    onChangePatches: () -> Unit
+    onChangePatches: () -> Unit,
+    onOpenGames: (() -> Unit)?
 ) {
     val view = LocalView.current
     val context = LocalContext.current
@@ -107,27 +98,15 @@ private fun PatcherScreenContent(
     var errorInfo by remember { mutableStateOf<PatcherErrorInfo?>(null) }
     var showCancelDialog by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val miniGameState = remember { MiniGameState(prefs, scope) }
 
     val isSaving by patcherViewModel.isSaving.collectAsStateWithLifecycle()
 
     val showLongStepWarning by patcherViewModel.showLongStepWarning.collectAsStateWithLifecycle()
     val showSuccessScreen = patcherViewModel.showSuccessScreen
 
-    LaunchedEffect(showSuccessScreen) {
-        if (showSuccessScreen) miniGameState.pauseActiveGame()
-    }
-
-    // An auto-install runs under a game still in play, so whatever it has to ask waits for the
-    // success screen, the one place an install started by the user comes from as well
+    // Whatever an install has to ask waits for the success screen, the one place an install
+    // started by the user comes from as well, rather than popping up over the logs
     val installPromptsShown = showSuccessScreen
-
-    // A run that finishes mid-round waits for the player instead of taking the screen away. The
-    // action bar below the game turns into an install button meanwhile, so the way on is in reach
-    LaunchedEffect(miniGameState) {
-        snapshotFlow { miniGameState.isPlaying }
-            .collect { patcherViewModel.deferSuccessScreen(it) }
-    }
 
     val reduceMotion = rememberAccessibilityEnabled()
     val displayProgress = rememberDisplayedPatchProgress(
@@ -141,71 +120,20 @@ private fun PatcherScreenContent(
         onSpeedChange = onBackgroundSpeedChange
     )
 
+    // The buzz marks the moment the run ends, so a screen composed again after it, by a rotation
+    // or on the way back from the games, stays quiet while the completion effect is restored
+    var completionFelt by rememberSaveable { mutableStateOf(false) }
+
     // Patching finished - the speed resets first, then the completion effect fires
     LaunchedEffect(patcherSucceeded) {
         if (patcherSucceeded == true && patcherViewModel.patchingCompletedInForeground) {
             delay(300.milliseconds) // small pause so speed resets before effect fires
             onPatchingCompleted()
             // Haptic feedback
-            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-        }
-    }
-
-    // Get output file from viewModel
-    val outputFile = patcherViewModel.outputFile
-
-    // A build that answers to a package name of its own installs beside the app instead of
-    // updating it, so every install path waits here until the user has been told once
-    var renameConfirmed by rememberSaveable { mutableStateOf(false) }
-    var renameDeclined by remember { mutableStateOf(false) }
-    var heldInstall by remember { mutableStateOf<HeldInstall?>(null) }
-
-    suspend fun startInstall(install: () -> Unit) {
-        // A fresh attempt supersedes whatever the user answered to the previous one
-        renameDeclined = false
-        val warning = if (renameConfirmed) null else patcherViewModel.renameWarning()
-        if (warning == null) {
-            install()
-        } else {
-            heldInstall = HeldInstall(warning, install)
-        }
-    }
-
-    // A mount, or an install that checks for a rename first. Started on its own after patching,
-    // an install clears a conflict by itself, since nobody is there to answer for it
-    suspend fun installPatchedApp(automatic: Boolean) {
-        patcherViewModel.onInstallStarted()
-        if (usingMountInstall) {
-            installViewModel.installMount(
-                outputFile = outputFile,
-                inputFile = patcherViewModel.inputFile,
-                inputIsTemporary = patcherViewModel.inputFileIsDisposable,
-                packageName = patcherViewModel.packageName,
-                onPersistApp = patcherViewModel::persistPatchedApp
-            )
-        } else {
-            startInstall {
-                installViewModel.install(
-                    outputFile = outputFile,
-                    originalPackageName = patcherViewModel.packageName,
-                    onPersistApp = patcherViewModel::persistPatchedApp,
-                    autoUninstallOnConflict = automatic
-                )
+            if (!completionFelt) {
+                completionFelt = true
+                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             }
-        }
-    }
-
-    // Auto-install: driven by ViewModel so it fires in the background even if the app is not
-    // in the foreground when patching completes. UI-only guards checked here.
-    LaunchedEffect(Unit) {
-        patcherViewModel.autoInstallEvent.collect {
-            // An install the user already started takes its place
-            if (installViewModel.installState is InstallViewModel.InstallState.Ready) {
-                installPatchedApp(automatic = true)
-            }
-            // The installer owns the state from here, and an attempt that ends in nothing must
-            // not leave the screen claiming an install forever
-            patcherViewModel.autoInstallHandedOff()
         }
     }
 
@@ -240,15 +168,17 @@ private fun PatcherScreenContent(
 
     // Post-patch prompts follow a successful install
     val installState = installViewModel.installState
-    // Conflict is expected when patching from installed (non-root): handled via dialog instead of UI state
-    val autoHandleConflict = patcherViewModel.patchedFromInstalledDevice && !usingMountInstall
+    // Conflict is expected when patching from installed (non-root): handled via dialog instead of UI state.
+    // Only one with the installed app itself that an uninstall here clears, as the dialog speaks of it
+    val autoHandleConflict = patcherViewModel.patchedFromInstalledDevice && !usingMountInstall &&
+            (installState as? InstallViewModel.InstallState.Conflict)
+                ?.let { it.canUninstall && it.permissionHolders.isEmpty() } != false
     // The installer reports the app it installed even after the state has moved on
     val installedPackageName by remember { derivedStateOf { installViewModel.installedPackageName } }
     val targetInstalledPackage = installedPackageName ?: patcherViewModel.packageName
 
     // Re-signing drops the verified web links of the original publisher, worth a word once installed
-    val appLinksManager: AppLinksManager = koinInject()
-    var appLinksStatus by remember { mutableStateOf<AppLinksStatus?>(null) }
+    val appLinksStatus = patcherViewModel.appLinksStatus
     var showAppLinksDialog by remember { mutableStateOf(false) }
     val ignoredAppLinksPackages by prefs.ignoredAppLinksPackages.getAsState()
     val linksOpenInBrowser = appLinksStatus?.opensInBrowser == true &&
@@ -257,15 +187,13 @@ private fun PatcherScreenContent(
     val showInstalledSourceConflictDialog = remember { mutableStateOf(false) }
 
     // Named on the success screen so the finished app says what the install method left out
-    var excludedPatches by remember { mutableStateOf(emptyList<String>()) }
-    LaunchedEffect(usingMountInstall) {
-        excludedPatches = patcherViewModel.unavailablePatchNames(installerTypeFor(usingMountInstall))
-    }
+    val excludedPatches by patcherViewModel.excludedPatches.collectAsStateWithLifecycle()
+    val foreignFormFactor by patcherViewModel.foreignFormFactor.collectAsStateWithLifecycle()
 
     LaunchedEffect(installState, targetInstalledPackage) {
         if (installState is InstallViewModel.InstallState.Installed) {
             patcherViewModel.postPatchPrompts.trigger()
-            appLinksStatus = appLinksManager.getStatus(targetInstalledPackage)
+            patcherViewModel.refreshAppLinks(targetInstalledPackage)
         }
         if (installState is InstallViewModel.InstallState.Conflict && autoHandleConflict) {
             showInstalledSourceConflictDialog.value = true
@@ -279,7 +207,7 @@ private fun PatcherScreenContent(
             accentColor = LocalAccent.current,
             packageName = targetInstalledPackage,
             status = shownAppLinksStatus,
-            onRefresh = { appLinksStatus = appLinksManager.getStatus(targetInstalledPackage) },
+            onRefresh = { patcherViewModel.refreshAppLinks(targetInstalledPackage) },
             onDismiss = { showAppLinksDialog = false }
         )
     }
@@ -339,6 +267,20 @@ private fun PatcherScreenContent(
             onConfirm = patcherViewModel::allowInteraction,
             onDismiss = patcherViewModel::rejectInteraction
         )
+    }
+
+    // What the run logged, opened from the result that says how it went
+    val runReport = patcherViewModel.runReport
+    var showReport by rememberSaveable { mutableStateOf(false) }
+    DialogHost(visible = showReport && runReport != null) {
+        runReport?.let { report ->
+            PatchRunReportDialog(
+                title = stringResource(R.string.patcher_report_title),
+                packageName = patcherViewModel.packageName,
+                report = report,
+                onDismiss = { showReport = false }
+            )
+        }
     }
 
     // Cancel patching confirmation dialog
@@ -406,19 +348,14 @@ private fun PatcherScreenContent(
         )
     }
 
-    // Where the finished APK will actually install, when that is not what the run was aimed at
-    DialogHost(target = heldInstall?.takeIf { installPromptsShown }) { held ->
+    // Where the finished APK will actually install, when that is not what the run was aimed at.
+    // A build that answers to a package name of its own installs beside the app instead of
+    // updating it, so every install path waits on this until the user has been told once
+    DialogHost(target = patcherViewModel.heldInstallWarning?.takeIf { installPromptsShown }) { warning ->
         RenameWarningDialog(
-            warning = held.warning,
-            onContinue = {
-                renameConfirmed = true
-                heldInstall = null
-                held.start()
-            },
-            onDismiss = {
-                renameDeclined = true
-                heldInstall = null
-            }
+            warning = warning,
+            onContinue = patcherViewModel::confirmRename,
+            onDismiss = patcherViewModel::declineRename
         )
     }
 
@@ -443,12 +380,11 @@ private fun PatcherScreenContent(
 
     if (installPromptsShown) InstallerFlowDialogs(installViewModel)
 
-    // Named on the success screen, read once since the run's selection no longer changes
-    val patchSources by produceState(emptyList(), patcherViewModel) {
-        value = patcherViewModel.collectSelectedBundleMetadata()
-    }
+    val patchSources by patcherViewModel.patchSources.collectAsStateWithLifecycle()
     val patchedAppSummary = PatchedAppSummary(
-        packageName = patcherViewModel.packageName,
+        // The build as it stands until it is installed, then the app it became
+        packageName = targetInstalledPackage,
+        packageInfo = patcherViewModel.patchedPackageInfo.takeIf { installedPackageName == null },
         version = patcherViewModel.version,
         patchCount = patcherViewModel.patchCount,
         sources = patchSources
@@ -459,7 +395,7 @@ private fun PatcherScreenContent(
             installState is InstallViewModel.InstallState.Ready &&
             // Auto-install stops at the rename warning, so the screen must
             // not go on claiming install the user has yet to allow
-            heldInstall == null && !renameDeclined
+            patcherViewModel.heldInstallWarning == null && !patcherViewModel.renameDeclined
     // The state the result screen and the way back to it are drawn from answers two things the
     // installer's own does not: an auto-install is under way before it is reported, and a
     // conflict this run resolves by dialog is not a screen state at all
@@ -477,10 +413,6 @@ private fun PatcherScreenContent(
             .statusBarsPadding()
     ) {
         val useExpertMode by prefs.useExpertMode.getAsState()
-
-        // Retired for good once the user has taken the way back it points at
-        val backToGameHintSeen by prefs.backToGameHintSeen.getAsState()
-        val showBackToGameHint = useExpertMode && miniGameState.hasOpenGame && !backToGameHintSeen
 
         AnimatedContent(
             targetState = if (showSuccessScreen) PatcherState.of(patcherSucceeded) else PatcherState.IN_PROGRESS,
@@ -500,19 +432,17 @@ private fun PatcherScreenContent(
                             patchProgress = patcherViewModel.patchRun,
                             packageName = patcherViewModel.packageName,
                             patcherSucceeded = patcherSucceeded,
-                            miniGameState = miniGameState,
                             onCancelClick = { showCancelDialog = true },
-                            resultButton = resultButton(shownInstallState, installedPackageName, usingMountInstall),
-                            onResultClick = { patcherViewModel.showSuccess() }
+                            onGamesClick = onOpenGames
                         )
                     } else {
                         SimplePatchingInProgress(
                             progress = { displayProgress.value },
                             patchesProgress = patchesProgress,
                             patchProgress = patcherViewModel.patchRun,
-                            packageName = patcherViewModel.packageName,
                             showLongStepWarning = showLongStepWarning,
-                            onCancelClick = { showCancelDialog = true }
+                            onCancelClick = { showCancelDialog = true },
+                            onGamesClick = onOpenGames
                         )
                     }
                 }
@@ -524,7 +454,7 @@ private fun PatcherScreenContent(
                         installedPackageName = installedPackageName,
                         usingMountInstall = usingMountInstall,
                         installActions = InstallResultActions(
-                            onInstall = { scope.launch { installPatchedApp(automatic = false) } },
+                            onInstall = patcherViewModel::installPatchedApp,
                             onUninstall = { packageName ->
                                 installViewModel.requestUninstall(packageName, installAfterUninstall = true)
                             },
@@ -539,16 +469,10 @@ private fun PatcherScreenContent(
                             }
                         ),
                         excludedPatches = excludedPatches,
-                        isExpertMode = useExpertMode,
-                        showBackToGameHint = showBackToGameHint,
+                        warningCount = runReport?.warnings?.size,
+                        onReportClick = { showReport = true },
+                        foreignFormFactor = foreignFormFactor,
                         onConfigureAppLinks = { showAppLinksDialog = true }.takeIf { linksOpenInBrowser },
-                        onLogsClick = {
-                            // Only the hint that was actually on screen counts as found
-                            if (showBackToGameHint) {
-                                scope.launch { prefs.backToGameHintSeen.update(true) }
-                            }
-                            patcherViewModel.hideSuccessScreen()
-                        },
                         onHomeClick = onBackClick,
                         onSaveClick = {
                             if (!isSaving) {
@@ -559,10 +483,11 @@ private fun PatcherScreenContent(
                             scope.launch {
                                 // Shared under the name a save would give it, not the working one
                                 val name = patcherViewModel.resolvedExportFileName()
-                                context.shareApks(listOf(outputFile)) { name }
+                                context.shareApks(listOf(patcherViewModel.outputFile)) { name }
                             }
                         },
-                        isSaving = isSaving
+                        isSaving = isSaving,
+                        onGamesClick = onOpenGames
                     )
                 }
 
@@ -573,8 +498,11 @@ private fun PatcherScreenContent(
                         failedPatch = patcherViewModel.patchRun.failedPatch,
                         onHomeClick = onBackClick,
                         onErrorClick = { shownFailure = PatcherFailure.PATCHING },
+                        warningCount = runReport?.warnings?.size,
+                        onReportClick = { showReport = true },
                         // Simple mode keeps no selection of its own to return to
-                        onChangePatchesClick = onChangePatches.takeIf { useExpertMode }
+                        onChangePatchesClick = onChangePatches.takeIf { useExpertMode },
+                        onGamesClick = onOpenGames
                     )
                 }
             }

@@ -5,8 +5,8 @@
 
 package app.morphe.manager.util
 
+import app.morphe.manager.data.room.apps.installed.InstalledApp
 import app.morphe.manager.data.room.apps.installed.SelectionPayload
-import app.morphe.manager.domain.bundles.PatchBundleSource
 import app.morphe.manager.patcher.patch.PatchBundleInfo
 import app.morphe.manager.patcher.patch.PatchInfo
 import app.morphe.manager.patcher.patch.PatchLockState
@@ -23,38 +23,13 @@ fun SelectionPayload.toPatchSelection(): PatchSelection {
     }.filterValues { it.isNotEmpty() }
 }
 
-/**
- * Remaps bundle UIDs in SelectionPayload and extracts selection.
- * Used when loading saved selections that may reference old/renamed bundles.
- *
- * Returns: A Pair of (remapped payload, extracted selection).
- */
-fun SelectionPayload.remapAndExtractSelection(
-    sources: List<PatchBundleSource>
-): Pair<SelectionPayload, PatchSelection> {
-    val sourceMap = sources.associateBy { it.uid }
+/** The patches this install was built with, by source, sources that are gone included. */
+val InstalledApp.appliedPatches: PatchSelection
+    get() = selectionPayload?.toPatchSelection().orEmpty()
 
-    val remappedBundles = mutableListOf<SelectionPayload.BundleSelection>()
-    val selection = mutableMapOf<Int, MutableSet<String>>()
-
-    bundles.forEach { bundle ->
-        // Simply check if source with this UID exists
-        val source = sourceMap[bundle.bundleUid]
-
-        // Only include if we found a matching source
-        if (source != null) {
-            remappedBundles.add(bundle)
-
-            val patchSet = selection.getOrPut(bundle.bundleUid) { mutableSetOf() }
-            bundle.patches.filter { it.isNotBlank() }.forEach { patchSet.add(it) }
-        }
-    }
-
-    val remappedPayload = SelectionPayload(bundles = remappedBundles)
-    val cleanedSelection = selection.mapValues { it.value.toSet() }.filterValues { it.isNotEmpty() }
-
-    return remappedPayload to cleanedSelection
-}
+/** The version of each source this install was built with, as it was then. */
+val InstalledApp.bundleVersions: Map<Int, String?>
+    get() = selectionPayload?.bundles.orEmpty().associate { it.bundleUid to it.bundleVersion }
 
 object PatchSelectionUtils {
 
@@ -62,11 +37,13 @@ object PatchSelectionUtils {
      * Every patch of these bundles with whether [selection] holds it, as the expert dialog lists
      * them: each bundle's patches by name, and the bundles that name the APK's version themselves
      * first, as the version was found through one of them, then those with the most patches for it.
-     * The [leadingBundleUid] the user chose goes ahead of all of them. A bundle without a patch for
-     * the app is left out.
+     * The [leadingBundleUid] the user chose goes ahead of all of them, then the bundles the app is
+     * patched from, read off the selection as the dialog [openedWith] so no tab moves while patches
+     * are ticked. A bundle without a patch for the app is left out.
      */
     fun List<PatchBundleInfo.Scoped>.listedWith(
         selection: PatchSelection,
+        openedWith: PatchSelection = emptyMap(),
         leadingBundleUid: Int? = null
     ): List<Pair<PatchBundleInfo.Scoped, List<Pair<PatchInfo, Boolean>>>> =
         mapNotNull { bundle ->
@@ -78,6 +55,7 @@ object PatchSelectionUtils {
             patches.takeIf { it.isNotEmpty() }?.let { bundle to it }
         }.sortedWith(
             compareByDescending<Pair<PatchBundleInfo.Scoped, *>> { (bundle, _) -> bundle.uid == leadingBundleUid }
+                .thenByDescending { (bundle, _) -> openedWith[bundle.uid].orEmpty().isNotEmpty() }
                 .thenByDescending { (bundle, _) -> bundle.targetsVersion }
                 .thenByDescending { (bundle, _) -> bundle.compatible.size }
         )

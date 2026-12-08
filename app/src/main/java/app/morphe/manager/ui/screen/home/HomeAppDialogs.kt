@@ -11,6 +11,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -23,18 +24,15 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.morphe.manager.R
-import app.morphe.manager.domain.repository.PatchBundleRepository
-import app.morphe.manager.domain.repository.SourceMuteRepository
-import app.morphe.manager.domain.repository.appsToKeepFrom
 import app.morphe.manager.patcher.patch.PatchInfo
 import app.morphe.manager.patcher.patch.appColorFor
 import app.morphe.manager.ui.model.HomeAppItem
 import app.morphe.manager.ui.screen.shared.*
+import app.morphe.manager.ui.viewmodel.SourceAppsViewModel
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.*
-import kotlinx.coroutines.launch
+import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
-import java.util.Locale
 
 /**
  * Dialog that shows available patches for a specific app, one block per source they come from.
@@ -166,10 +164,10 @@ internal fun DialogHostScope.HideAppDialog(
         ) {
             AppCardContent(
                 packageName = item.id,
+                storePackageName = item.packageName,
                 packageInfo = item.packageInfo,
                 displayName = item.displayName,
-                subtitle = stringResource(R.string.home_app_will_be_hidden),
-                gradientColors = item.gradientColors,
+                subtitle = AppCardLine(stringResource(R.string.home_app_will_be_hidden))
             )
         }
     }
@@ -247,6 +245,7 @@ internal fun DialogHostScope.HiddenAppsDialog(
         dismissOnClickOutside = !isMultiSelectMode.value,
         header = {
             ListDialogHeader(
+                decorativeIcon = true,
                 icon = { modifier ->
                     ListDialogHeaderIcon(icon = MaterialSymbols.Rounded.Visibility_off, color = accent, modifier = modifier)
                 },
@@ -366,11 +365,11 @@ internal fun DialogHostScope.HiddenAppsDialog(
                         ) {
                             AppCardContent(
                                 packageName = item.id,
+                                storePackageName = item.packageName,
                                 packageInfo = item.packageInfo,
                                 displayName = item.displayName,
                                 subtitle = if (isMultiSelectMode.value) null
-                                else stringResource(R.string.home_app_hidden_apps_hint),
-                                gradientColors = item.gradientColors,
+                                else AppCardLine(stringResource(R.string.home_app_hidden_apps_hint))
                             )
                         }
                     }
@@ -390,45 +389,14 @@ internal fun DialogHostScope.HiddenAppsDialog(
 @Composable
 fun DialogHostScope.AppPatchSourcesDialog(
     packages: Set<String>,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    viewModel: SourceAppsViewModel = koinViewModel()
 ) {
-    val patchBundleRepository: PatchBundleRepository = koinInject()
-    val sourceMuteRepository: SourceMuteRepository = koinInject()
-    val scope = rememberCoroutineScope()
-
     val messages = koinInject<UserMessages>()
     val lastSourceMessage = stringResource(R.string.home_app_patch_sources_last)
 
-    val bundleInfo by patchBundleRepository.bundleInfoFlow.collectAsStateWithLifecycle(emptyMap())
-    val sourcesByUid = rememberSourcesByUid()
-    // Keyed by app, the way every rule below asks the question
-    val keptFrom by sourceMuteRepository.mutedSources.collectAsStateWithLifecycle(emptyMap())
-
-    // Which sources have anything to offer each app. A universal patch names no app, so the source
-    // carrying it reaches every one of them
-    val coveredBy: Map<String, Set<Int>> = remember(bundleInfo, packages) {
-        packages.associateWith { packageName ->
-            bundleInfo.entries.mapNotNullTo(mutableSetOf()) { (uid, info) ->
-                uid.takeIf {
-                    info.patches.any { patch ->
-                        patch.isUniversal ||
-                                patch.compatiblePackages?.any { it.packageName == packageName } == true
-                    }
-                }
-            }
-        }
-    }
-
-    // Read the other way round for the list, and named the way the source list names them
-    val rows = remember(coveredBy, keptFrom, sourcesByUid, packages) {
-        coveredBy.values.flatten().distinct()
-            .map { uid ->
-                val reaches = packages.filter { uid in coveredBy[it].orEmpty() }
-                val held = reaches.count { uid in keptFrom[it].orEmpty() }
-                Triple(uid, sourcesByUid[uid]?.displayTitle ?: uid.toString(), held to reaches.size)
-            }
-            .sortedBy { (_, title, _) -> title.lowercase(Locale.ROOT) }
-    }
+    val appSources by remember(packages) { viewModel.appSources(packages) }.collectAsStateWithLifecycle(null)
+    val rows = appSources?.rows.orEmpty()
 
     AppDialog(
         onDismissRequest = onDismiss,
@@ -449,54 +417,64 @@ fun DialogHostScope.AppPatchSourcesDialog(
     ) {
         DialogLazyList(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(DialogListSpacing)
+            verticalArrangement = Arrangement.spacedBy(SegmentGap)
         ) {
-            items(items = rows, key = { (uid, _, _) -> uid }) { (uid, title, counts) ->
-                val (held, reaches) = counts
+            itemsIndexed(items = rows, key = { _, row -> row.uid }) { index, row ->
+                val segment = ListSegment.of(index, rows.size)
+                val uid = row.uid
+                val held = row.heldFrom
+                val reaches = row.reaches
                 // Worn the way the source list wears it, so a source reads as the same one there
-                val accentColor = sourcesByUid[uid]?.let { rememberBundleAccent(it) }
+                val accentColor = row.source?.let { rememberBundleAccent(it) }
                 val state = when (held) {
                     0 -> ToggleableState.On
                     reaches -> ToggleableState.Off
                     else -> ToggleableState.Indeterminate
                 }
+                val isKept = state == ToggleableState.Off
 
                 RadioSelectionCard(
                     selected = state == ToggleableState.On,
                     onSelect = {
-                        scope.launch {
-                            // Anything but "offered to all of them" is answered by offering it to
-                            // all of them, so one tap always has a result the row can show
-                            if (state == ToggleableState.On) {
-                                val reached = appsToKeepFrom(uid, packages, coveredBy, keptFrom)
-                                // Refusing to leave an app with nothing to patch from would
-                                // otherwise read as a checkbox that does nothing
-                                if (reached.isEmpty()) {
-                                    messages.show(lastSourceMessage)
-                                }
-                                reached.forEach { sourceMuteRepository.mute(it, uid) }
-                            } else {
-                                packages.forEach { sourceMuteRepository.unmute(it, uid) }
+                        // Anything but "offered to all of them" is answered by offering it to all
+                        // of them, so one tap always has a result the row can show
+                        if (state == ToggleableState.On) {
+                            val reached = appSources?.appsToKeepFrom(uid).orEmpty()
+                            // Refusing to leave an app with nothing to patch from would otherwise
+                            // read as a checkbox that does nothing
+                            if (reached.isEmpty()) {
+                                messages.show(lastSourceMessage)
                             }
+                            viewModel.setOffered(uid, reached, offered = false)
+                        } else {
+                            viewModel.setOffered(uid, packages, offered = true)
                         }
                     },
                     role = Role.Checkbox,
                     leadingContent = { SelectionCheckIndicator(state, accentColor = accentColor) },
                     accentColor = accentColor,
+                    shape = segment.shape,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .endsBlock(segment.endsBlock)
                         .animatedListItem(this)
                 ) {
                     IconTextRow(
                         modifier = Modifier.weight(1f),
                         // Drawn the way the source list draws it, so a source is recognized at a glance
-                        leadingContent = sourcesByUid[uid]?.let { source ->
-                            { BundleIcon(bundle = source, modifier = Modifier.size(40.dp)) }
+                        leadingContent = row.source?.let { source ->
+                            // Drained the way a source switched off is, as for these apps it is one
+                            { BundleIcon(bundle = source, modifier = Modifier.size(40.dp), enabled = !isKept) }
                         },
-                        title = title,
-                        // Two things the box alone cannot say: that the selected apps disagree, and
-                        // that a source only has patches for some of them, which is what decides how
-                        // far a tap on it reaches
+                        title = row.title,
+                        titleColor = if (isKept) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        // What the box alone cannot say: that the selected apps disagree, or that a
+                        // source only has patches for some of them, which is what decides how far a
+                        // tap on it reaches. Otherwise how much the source has for them
                         description = when {
                             state == ToggleableState.Indeterminate -> stringResource(
                                 R.string.home_app_patch_sources_mixed,
@@ -510,7 +488,11 @@ fun DialogHostScope.AppPatchSourcesDialog(
                                 packages.size.toString()
                             )
 
-                            else -> null
+                            else -> pluralStringResource(
+                                if (row.universalOnly) R.plurals.universal_patch_count else R.plurals.patch_count,
+                                row.patchCount,
+                                row.patchCount.toString()
+                            )
                         }
                     )
                 }

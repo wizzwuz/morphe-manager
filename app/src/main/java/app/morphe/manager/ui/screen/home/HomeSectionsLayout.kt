@@ -42,14 +42,15 @@ import app.morphe.manager.domain.manager.HomeAppCategoryState
 import app.morphe.manager.domain.manager.HomeAppCategoryViewMode
 import app.morphe.manager.domain.manager.HomeAppSortMode
 import app.morphe.manager.ui.model.HomeAppItem
+import app.morphe.manager.ui.model.LeftOutApp
 import app.morphe.manager.ui.screen.shared.*
+import app.morphe.manager.ui.screen.sources.appMatchesQuery
 import app.morphe.manager.ui.viewmodel.HomeAppSourceGroup
 import app.morphe.manager.util.KnownApps
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.*
 import kotlinx.coroutines.delay
 import org.koin.compose.koinInject
-import sh.calvin.reorderable.rememberReorderableLazyListState
 import kotlin.time.Duration.Companion.milliseconds
 
 internal fun HomeCategoryGroup.selectionKey(): String =
@@ -60,6 +61,8 @@ internal fun HomeCategoryGroup.selectionKey(): String =
 data class HomeAppListUi(
     val visible: List<HomeAppItem>,
     val hidden: List<HomeAppItem>,
+    /** Apps of the enabled sources that none of them brings here, which only a search shows. */
+    val leftOut: List<LeftOutApp> = emptyList(),
     val installedAppsLoading: Boolean,
     val showGestureHint: Boolean,
     val sortMode: HomeAppSortMode,
@@ -77,12 +80,16 @@ data class HomeAppListUi(
 @Stable
 class HomeAppActions(
     val onAppClick: (HomeAppItem) -> Unit,
+    /** Rebuilds the app a card offers to, as the patch button of its dialog does. */
+    val onUpdateApp: (HomeAppItem) -> Unit,
     val onHideApp: (String) -> Unit,
     val onHideMultiple: (Set<String>) -> Unit,
     val onUninstallMultiple: (List<HomeAppItem>) -> Unit,
     val onReinstallMultiple: (List<HomeAppItem>) -> Unit,
     val onPatchMultiple: (List<HomeAppItem>) -> Unit,
     val onUnhideApp: (String) -> Unit,
+    /** Brings an app the sources left out to the home screen, from a search that found it. */
+    val onBringLeftOutApp: (LeftOutApp) -> Unit,
     val onShowPatches: (HomeAppItem) -> Unit,
     val onGestureHintShown: () -> Unit,
     val onSaveOrder: (List<String>) -> Unit,
@@ -115,11 +122,13 @@ class HomeChromeActions(
  * The apps page of the main screen: the list of apps under the page's header, opened by the
  * greeting, with the bars of a selection or a reorder docked over its lower edge.
  *
+ * @param wordmarkDecoration What the wordmark in the header wears, see [HomeHeader].
  * @param state The list's selection and reorder, held by the screen, whose navigation gives way to
  *   the docked bars.
  * @param bottomBarHeight Height of the navigation floating over the page, which the list ends clear of.
  * @param alerts The alerts of the main screen, those swiped aside brought back from the header.
  * @param alertsHeight How far down those alerts reach under the header, which the list starts below.
+ * @param alertsFocus Focus of those alerts, which a remote passes through between the header and the list.
  * @param onHeaderHeightChange Told the header's height, for the alerts floating over the page below it.
  */
 @Composable
@@ -128,10 +137,12 @@ internal fun SectionsLayout(
     appActions: HomeAppActions,
     chromeActions: HomeChromeActions,
     greetingMessage: String?,
+    wordmarkDecoration: WordmarkDecoration?,
     state: HomeAppsSectionState,
     bottomBarHeight: Dp,
     alerts: HomeAlerts,
     alertsHeight: () -> Dp = { 0.dp },
+    alertsFocus: FloatingBarsRegion? = null,
     onboardingState: OnboardingState? = null,
     onHeaderHeightChange: (Dp) -> Unit = {}
 ) {
@@ -161,6 +172,7 @@ internal fun SectionsLayout(
                 sortOpen = state.isListOptionsOpen,
                 onSortClick = { state.isListOptionsOpen = !state.isListOptionsOpen },
                 onPatchFileClick = chromeActions.onOtherAppsClick,
+                wordmarkDecoration = wordmarkDecoration,
                 reorder = footerBar.content?.listReorder(),
                 tour = onboardingState
             )
@@ -172,7 +184,8 @@ internal fun SectionsLayout(
                 modifier = Modifier.fillMaxWidth()
             )
         },
-        onHeaderHeightChange = onHeaderHeightChange
+        onHeaderHeightChange = onHeaderHeightChange,
+        underHeader = alertsFocus
     ) { insets ->
         MainAppsSection(
             apps = apps,
@@ -287,22 +300,7 @@ internal fun MainAppsSection(
         }
     }
     // Sync selection and local order with current item list
-    LaunchedEffect(homeAppItems) {
-        val currentPackages = homeAppItems.mapTo(mutableSetOf()) { it.id }
-        selectedPackages.retain { it in currentPackages }
-        if (selectedPackages.isEmpty) state.isMultiSelectMode = false
-
-        if (!state.isReorderMode) {
-            state.localOrder = homeAppItems.map { it.id }
-        } else {
-            val pkgSet = homeAppItems.mapTo(mutableSetOf()) { it.id }
-            state.scopedSourceOrder = state.scopedSourceOrder?.filter { it in pkgSet }
-            val kept = state.localOrder.filter { it in pkgSet }
-            val keptSet = kept.toSet()
-            val added = pkgSet.filter { it !in keptSet }
-            state.localOrder = kept + added
-        }
-    }
+    LaunchedEffect(homeAppItems) { state.syncApps(homeAppItems.map { it.id }) }
 
     LaunchedEffect(apps.installedAppsLoading, homeAppItems.size, hiddenAppItems.size) {
         val hasItems = homeAppItems.isNotEmpty() || hiddenAppItems.isNotEmpty()
@@ -320,7 +318,7 @@ internal fun MainAppsSection(
     }
 
     // Placeholder gradients for cold-start shimmer
-    val placeholderGradients = remember { KnownApps.DEFAULT_SHIMMER_GRADIENTS }
+    val placeholderGradients = remember { KnownApps.defaultShimmerGradients }
 
     // Resolved outside the LazyColumn DSL scope since @Composable calls aren't allowed there
     val messages = koinInject<UserMessages>()
@@ -329,14 +327,13 @@ internal fun MainAppsSection(
     HomeAppsSectionDialogs(
         state = state,
         apps = apps,
-        appActions = appActions
+        appActions = appActions,
+        searchQuery = searchQuery
     )
 
+    // By the package a clone is installed as too, which is all that tells it from its app
     fun HomeAppItem.matchesSearch(): Boolean =
-        searchQuery.isBlank() ||
-                displayName.contains(searchQuery, ignoreCase = true) ||
-                packageName.contains(searchQuery, ignoreCase = true) ||
-                id.contains(searchQuery, ignoreCase = true)
+        appMatchesQuery(packageName, displayName, searchQuery) || id.contains(searchQuery, ignoreCase = true)
 
     // Filtered visible items based on selected status filter and search query
     val filteredItems = remember(homeAppItems, searchQuery, filterMode) {
@@ -351,6 +348,13 @@ internal fun MainAppsSection(
         else hiddenAppItems.filter { item ->
             filterMode.matches(item) && item.matchesSearch()
         }
+    }
+
+    // Apps the sources left out surface only while searching, and only with no status filter on,
+    // as none of its statuses is theirs
+    val filteredLeftOutApps = remember(apps.leftOut, searchQuery, filterMode) {
+        if (searchQuery.isBlank() || filterMode.isActive) emptyList()
+        else apps.leftOut.filter { appMatchesQuery(it.packageName, it.displayName, searchQuery) }
     }
 
     // Only the grouping on screen is built, since the query rebuilds it on every keystroke
@@ -389,10 +393,8 @@ internal fun MainAppsSection(
     }
     LaunchedEffect(apps.sourceGroups, state.isCategoryReorderMode, isSourceCategoryView) {
         if (state.isCategoryReorderMode && isSourceCategoryView) return@LaunchedEffect
-        val sourceUids = apps.sourceGroups.map { it.uid }
-        val kept = state.localSourceGroupOrder.filter { it in sourceUids }
-        val added = sourceUids.filter { it !in kept }
-        state.localSourceGroupOrder = kept + added
+        state.localSourceGroupOrder =
+            state.localSourceGroupOrder.reconciledWith(apps.sourceGroups.map { it.uid })
     }
     val displayedSourceCategoryGroups = remember(
         sourceCategoryGroups,
@@ -403,23 +405,13 @@ internal fun MainAppsSection(
         if (!state.isCategoryReorderMode || !isSourceCategoryView) {
             sourceCategoryGroups
         } else {
-            val byUid = sourceCategoryGroups.mapNotNull { group ->
-                group.sourceUid?.let { uid -> uid to group }
-            }.toMap()
-            val orderedGroups = state.localSourceGroupOrder.mapNotNull { byUid[it] }
-            val orderedUids = orderedGroups.mapNotNullTo(mutableSetOf()) { it.sourceUid }
-            orderedGroups + sourceCategoryGroups.filter { group ->
-                val uid = group.sourceUid
-                uid == null || uid !in orderedUids
-            }
+            sourceCategoryGroups.orderedBy(state.localSourceGroupOrder) { it.sourceUid }
         }
     }
     LaunchedEffect(apps.categoryState.categories, state.isCategoryReorderMode, isSourceCategoryView) {
         if (state.isCategoryReorderMode && !isSourceCategoryView) return@LaunchedEffect
-        val categoryIds = apps.categoryState.categories.map { it.id }
-        val kept = state.localCategoryOrder.filter { it in categoryIds }
-        val added = categoryIds.filter { it !in kept }
-        state.localCategoryOrder = kept + added
+        state.localCategoryOrder =
+            state.localCategoryOrder.reconciledWith(apps.categoryState.categories.map { it.id })
     }
     val displayedCategoryGroups = remember(
         categoryGroups,
@@ -430,15 +422,7 @@ internal fun MainAppsSection(
         if (!state.isCategoryReorderMode || isSourceCategoryView) {
             categoryGroups
         } else {
-            val byId = categoryGroups.mapNotNull { group ->
-                group.id?.let { id -> id to group }
-            }.toMap()
-            val orderedGroups = state.localCategoryOrder.mapNotNull { byId[it] }
-            val orderedIds = orderedGroups.mapNotNullTo(mutableSetOf()) { it.id }
-            orderedGroups + categoryGroups.filter { group ->
-                val id = group.id
-                id == null || id !in orderedIds
-            }
+            categoryGroups.orderedBy(state.localCategoryOrder) { it.id }
         }
     }
     LaunchedEffect(sourceCategoryGroups) {
@@ -542,7 +526,7 @@ internal fun MainAppsSection(
 
     // Rows above the cards, which the reorder indices count
     val leadingItemCount = if (header != null) 1 else 0
-    val reorderableState = rememberReorderableLazyListState(listState) { from, to ->
+    val reorderableState = rememberPageReorderState(listState, insets.top, footerBarOverlap) { from, to ->
         moveReorderOrder(from.index - leadingItemCount, to.index - leadingItemCount)
     }
     fun headerGroupAtListIndex(listIndex: Int): HomeCategoryGroup? {
@@ -569,19 +553,19 @@ internal fun MainAppsSection(
     // Two reorder states share `listState`: app cards drag only in isReorderMode,
     // category headers drag only in CUSTOM view via editable headers. They are never
     // active at the same time, so the shared list state does not double-handle drags.
-    val categoryReorderableState = rememberReorderableLazyListState(listState) { from, to ->
-        val fromGroup = headerGroupAtListIndex(from.index) ?: return@rememberReorderableLazyListState
-        val toGroup = headerGroupAtListIndex(to.index) ?: return@rememberReorderableLazyListState
-        if (fromGroup.selectionKey() == toGroup.selectionKey()) return@rememberReorderableLazyListState
+    val categoryReorderableState = rememberPageReorderState(listState, insets.top, footerBarOverlap) { from, to ->
+        val fromGroup = headerGroupAtListIndex(from.index) ?: return@rememberPageReorderState
+        val toGroup = headerGroupAtListIndex(to.index) ?: return@rememberPageReorderState
+        if (fromGroup.selectionKey() == toGroup.selectionKey()) return@rememberPageReorderState
 
         when (appGrouping) {
             HomeAppCategoryViewMode.SOURCES -> {
-                val fromUid = fromGroup.sourceUid ?: return@rememberReorderableLazyListState
-                val toUid = toGroup.sourceUid ?: return@rememberReorderableLazyListState
+                val fromUid = fromGroup.sourceUid ?: return@rememberPageReorderState
+                val toUid = toGroup.sourceUid ?: return@rememberPageReorderState
                 val orderedUids = state.localSourceGroupOrder.toMutableList()
                 val fromPosition = orderedUids.indexOf(fromUid)
                 val toPosition = orderedUids.indexOf(toUid)
-                if (fromPosition == -1 || toPosition == -1) return@rememberReorderableLazyListState
+                if (fromPosition == -1 || toPosition == -1) return@rememberPageReorderState
 
                 val moved = orderedUids.removeAt(fromPosition)
                 orderedUids.add(toPosition.coerceIn(0, orderedUids.size), moved)
@@ -589,12 +573,12 @@ internal fun MainAppsSection(
             }
 
             HomeAppCategoryViewMode.CUSTOM -> {
-                val fromId = fromGroup.id ?: return@rememberReorderableLazyListState
-                val toId = toGroup.id ?: return@rememberReorderableLazyListState
+                val fromId = fromGroup.id ?: return@rememberPageReorderState
+                val toId = toGroup.id ?: return@rememberPageReorderState
                 val orderedIds = state.localCategoryOrder.toMutableList()
                 val fromPosition = orderedIds.indexOf(fromId)
                 val toPosition = orderedIds.indexOf(toId)
-                if (fromPosition == -1 || toPosition == -1) return@rememberReorderableLazyListState
+                if (fromPosition == -1 || toPosition == -1) return@rememberPageReorderState
 
                 val moved = orderedIds.removeAt(fromPosition)
                 orderedIds.add(toPosition.coerceIn(0, orderedIds.size), moved)
@@ -612,7 +596,7 @@ internal fun MainAppsSection(
                 consumed: Offset,
                 available: Offset,
                 source: NestedScrollSource
-            ): Offset = if (state.isMultiSelectMode || state.isReorderMode || state.isCategoryReorderMode) {
+            ): Offset = if (state.isMultiSelectMode || state.isReordering) {
                 available
             } else {
                 Offset.Zero
@@ -707,12 +691,17 @@ internal fun MainAppsSection(
     val isEmptyState = isNoSourcesState || isAllHiddenState
     // Nothing left to show: items exist but neither the filter nor the query matches any of them
     val isListEmpty = !state.isLoading && homeAppItems.isNotEmpty() &&
-            filteredItems.isEmpty() && filteredHiddenItems.isEmpty()
+            filteredItems.isEmpty() && filteredHiddenItems.isEmpty() && filteredLeftOutApps.isEmpty()
     // An active filter takes the empty state, since clearing it is the way out the user needs
     val isFilterEmpty = isListEmpty && isFilterActive
     val isSearchEmpty = isListEmpty && !isFilterActive && searchQuery.isNotBlank()
     val showMoreAppsCard = apps.showMoreAppsCard && !isFilteringList && !state.isEditing
-    val openCommunityPatches = rememberOpenCommunityPatches(onNoticeNeeded = { state.showCommunityNotice = true })
+    // Opened on the search that found nothing. The card closing the whole list opens it as it
+    // is, since that card is only there while nothing is searched for
+    val openCommunityPatches = rememberOpenCommunityPatches(
+        search = searchQuery,
+        onNoticeNeeded = { state.showCommunityNotice = true }
+    )
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -781,6 +770,11 @@ internal fun MainAppsSection(
                             animationSpec = tween(Defaults.ANIMATION_DURATION, easing = FastOutSlowInEasing),
                             label = "footerClearance"
                         )
+                        // Follows the clearance as it eases in, so the card rises with the panel
+                        // rather than settling only once the panel is fully up
+                        LaunchedEffect(state.isMultiSelectMode, state.selectedAppRequester, footerClearance) {
+                            if (state.isMultiSelectMode) state.selectedAppRequester?.bringIntoView()
+                        }
                         // Cached so the LazyColumn doesn't allocate a new PaddingValues on
                         // every recomposition (which can be per-frame under scroll)
                         val listContentPadding = remember(insets, alertsHeight, footerClearance) {
@@ -850,6 +844,7 @@ internal fun MainAppsSection(
                                     hiddenSearchAndShowHiddenItems(
                                         hiddenAppItems = hiddenAppItems,
                                         filteredHiddenItems = filteredHiddenItems,
+                                        filteredLeftOutApps = filteredLeftOutApps,
                                         searchQuery = searchQuery,
                                         isSearchEmpty = isSearchEmpty,
                                         appActions = appActions,
@@ -888,6 +883,7 @@ internal fun MainAppsSection(
                                     hiddenSearchAndShowHiddenItems(
                                         hiddenAppItems = hiddenAppItems,
                                         filteredHiddenItems = filteredHiddenItems,
+                                        filteredLeftOutApps = filteredLeftOutApps,
                                         searchQuery = searchQuery,
                                         isSearchEmpty = isSearchEmpty,
                                         appActions = appActions,
@@ -947,6 +943,7 @@ internal fun MainAppsSection(
                         // Lifted clear of whichever bar covers the bottom of the list
                         ScrollToTopButton(
                             listState = listState,
+                            enabled = !state.isReordering,
                             extraBottomPadding = footerBarOverlap
                         )
                     }

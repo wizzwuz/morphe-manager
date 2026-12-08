@@ -1,10 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Under the title of the contributors, how many are listed for the period picked -->
+    <plurals name="contributor_count">
+        <item quantity="one">%s uporabnik</item>
+        <item quantity="two">%s uporabnika</item>
+        <item quantity="few">%s uporabnikov</item>
+        <item quantity="other">%s uporabnikov</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="one">%s popravek</item>
         <item quantity="two">%s Popravka</item>
         <item quantity="few">%s popravki</item>
         <item quantity="other">%s popravkov </item>
+    </plurals>
+    <plurals name="universal_patch_count">
+        <item quantity="one">%s univerzalni popravek</item>
+        <item quantity="two">%s univerzalna popravka</item>
+        <item quantity="few">%s univerzalni popravki</item>
+        <item quantity="other">%s univerzalnih popravkov</item>
     </plurals>
     <!-- Subtitle of the open-source licenses page: how many libraries it lists -->
     <plurals name="library_count">
@@ -57,12 +70,6 @@
         <item quantity="two">%s vira sta skrita. Tapnite za prikaz</item>
         <item quantity="few">%s viri so skriti. Tapnite za prikaz</item>
         <item quantity="other">%s virov je skritih. Tapnite za prikaz</item>
-    </plurals>
-    <plurals name="sources_search_patch_matches">
-        <item quantity="one">%s ustrezen popravek</item>
-        <item quantity="two">%s ustrezna popravka</item>
-        <item quantity="few">%s ustrezni popravki</item>
-        <item quantity="other">%s ustreznih popravkov</item>
     </plurals>
     <plurals name="source_count">
         <item quantity="one">%s vir</item>
@@ -130,11 +137,31 @@
         <item quantity="few">%s aplikacije so pripravljene za popravljanje</item>
         <item quantity="other">%s aplikacij je pripravljenih za popravljanje</item>
     </plurals>
+    <!-- Badge on an app of a finished queue and value of the report row on a result: how many warnings the patching logged -->
+    <plurals name="patcher_warning_count">
+        <item quantity="one">%s opozorilo</item>
+        <item quantity="two">%s opozorila</item>
+        <item quantity="few">%s opozoril</item>
+        <item quantity="other">%s opozoril</item>
+    </plurals>
+    <!-- Notice on a finished queue: how many of its apps were patched with warnings -->
+    <plurals name="batch_patch_warned_count">
+        <item quantity="one">%s aplikacija je bila popravljena z opozorili</item>
+        <item quantity="two">%s aplikaciji je bilo popravljeno z opozorili</item>
+        <item quantity="few">%s aplikacij je bilo popravljenih z opozorili</item>
+        <item quantity="other">%s aplikacij je bilo popravljenih z opozorili</item>
+    </plurals>
+    <plurals name="batch_patch_left_out_count">
+        <item quantity="one">%s aplikacije bo izpuščena, dokler nima APK datoteke, iz katere bi bilo mogoče opraviti popravek</item>
+        <item quantity="two">%s aplikaciji bo izpuščeno, dokler nimata APK datoteke, iz katere bi bilo mogoče opraviti popravek</item>
+        <item quantity="few">%s aplikacij bo izpuščenih, dokler nimajo APK datoteke, iz katere bi bilo mogoče opraviti popravek</item>
+        <item quantity="other">%s aplikacij bo izpuščenih, dokler nimajo APK datoteke, iz katere bi bilo mogoče opraviti popravek</item>
+    </plurals>
     <plurals name="batch_queue_pending_count">
-        <item quantity="one">%s aplikacija čakajo na popravljanje</item>
-        <item quantity="two">%s aplikaciji čakata na popravljanje</item>
-        <item quantity="few">%s aplikacije čakajo na popravljanje</item>
-        <item quantity="other">%s aplikacij čakajo na popravljanje</item>
+        <item quantity="one">%s aplikacija v vrstici</item>
+        <item quantity="two">%s aplikacij v vrstici</item>
+        <item quantity="few">%s aplikacij v vrstici</item>
+        <item quantity="other">%s aplikacij v vrstici</item>
     </plurals>
     <plurals name="home_alerts_snoozed_count">
         <item quantity="one">%s skrito obvestilo, tapnite za prikaz</item>
@@ -143,16 +170,29 @@
         <item quantity="other">%s skritih obvestil, kliknite za prikaz</item>
     </plurals>
     <plurals name="repatch_available_count">
-        <item quantity="one">%s aplikacija se lahko ponovno popravi</item>
-        <item quantity="two">%s aplikaciji se lahko ponovno popravita</item>
-        <item quantity="few">%s aplikacije se lahko ponovno popravijo</item>
-        <item quantity="other">%s aplikacij se lahko ponovno popravi</item>
+        <item quantity="one">%s aplikacija se lahko posodobi</item>
+        <item quantity="two">%s aplikacij se lahko posodobi</item>
+        <item quantity="few">%s aplikacij se lahko posodobi</item>
+        <item quantity="other">%s aplikacij se lahko posodobi</item>
+    </plurals>
+    <!-- Shown beside a waiting queue, counting the apps not in it yet -->
+    <plurals name="repatch_available_more_count">
+        <item quantity="one">še %s aplikacija se lahko posodobi</item>
+        <item quantity="two">še %s aplikaciji se lahko posodobi</item>
+        <item quantity="few">še %s aplikacije se lahko posodobi</item>
+        <item quantity="other">še %s aplikacij se lahko posodobi</item>
     </plurals>
     <plurals name="batch_skipped_summary">
         <item quantity="one">Preskočena %s aplikacija</item>
         <item quantity="two">Preskočeni %s aplikaciji</item>
         <item quantity="few">Preskočene %s aplikacije</item>
         <item quantity="other">Preskočenih %s aplikacij</item>
+    </plurals>
+    <plurals name="settings_system_import_skipped_sources">
+        <item quantity="one">Uvoženo, razen izbir %s vira, ki niso dodane na tej napravi</item>
+        <item quantity="two">Uvoženo, razen izbir %s virov, ki niso dodane na tej napravi</item>
+        <item quantity="few">Uvoženo, razen izbir %s virov, ki niso dodane na tej napravi</item>
+        <item quantity="other">Uvoženo, razen izbir %s virov, ki niso dodane na tej napravi</item>
     </plurals>
     <plurals name="home_app_info_repatch_cleaned_invalid_data">
         <item quantity="one">Odstranjena %s zastarela posodobitev iz shranjenega izbora</item>

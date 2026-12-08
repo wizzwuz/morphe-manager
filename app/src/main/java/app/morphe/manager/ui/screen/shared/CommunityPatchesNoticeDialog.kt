@@ -7,38 +7,42 @@ package app.morphe.manager.ui.screen.shared
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.res.stringResource
 import app.morphe.manager.R
 import app.morphe.manager.domain.manager.PreferencesManager
-import app.morphe.manager.util.COMMUNITY_PATCHES_URL
-import kotlinx.coroutines.NonCancellable
+import app.morphe.manager.util.AppCoroutineScope
+import app.morphe.manager.util.communityPatchesUrl
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 
 /**
  * Opens the community patches website, or calls [onNoticeNeeded] for the caller to show
  * [CommunityPatchesNoticeDialog] while the user has not yet agreed to it.
+ *
+ * @param search What the website is opened on, see [communityPatchesUrl]. Read when it is opened,
+ *   so a query still being typed is the one that goes with it.
  */
 @Composable
-fun rememberOpenCommunityPatches(onNoticeNeeded: () -> Unit): () -> Unit {
+fun rememberOpenCommunityPatches(search: String = "", onNoticeNeeded: () -> Unit): () -> Unit {
     val prefs: PreferencesManager = koinInject()
     val acknowledged by prefs.communityNoticeAcknowledged.getAsState()
     val openUrl = rememberOpenUrl()
+    val currentSearch by rememberUpdatedState(search)
     val currentOnNoticeNeeded by rememberUpdatedState(onNoticeNeeded)
-    return { if (acknowledged) openUrl(COMMUNITY_PATCHES_URL) else currentOnNoticeNeeded() }
+    return { if (acknowledged) openUrl(communityPatchesUrl(currentSearch)) else currentOnNoticeNeeded() }
 }
 
 /**
  * Opens the community patches website, saying first that nothing it lists is reviewed by Morphe.
  * Agreeing to it once is enough, see [rememberOpenCommunityPatches].
+ *
+ * @param search What the website is opened on, see [communityPatchesUrl].
  */
 @Composable
-fun DialogHostScope.CommunityPatchesNoticeDialog(onDismiss: () -> Unit) {
+fun DialogHostScope.CommunityPatchesNoticeDialog(onDismiss: () -> Unit, search: String = "") {
     val prefs: PreferencesManager = koinInject()
-    val scope = rememberCoroutineScope()
+    val appScope: AppCoroutineScope = koinInject()
     val openUrl = rememberOpenUrl()
     ConfirmDialog(
         title = stringResource(R.string.sources_dialog_community_notice_title),
@@ -47,10 +51,10 @@ fun DialogHostScope.CommunityPatchesNoticeDialog(onDismiss: () -> Unit) {
         isPrimaryDestructive = false,
         onDismiss = onDismiss,
         onConfirm = {
-            // Written in full even though the dialog leaves at once
-            scope.launch { withContext(NonCancellable) { prefs.communityNoticeAcknowledged.update(true) } }
+            // Written where the dialog leaving at once cannot cut it off
+            appScope.launch { prefs.communityNoticeAcknowledged.update(true) }
             onDismiss()
-            openUrl(COMMUNITY_PATCHES_URL)
+            openUrl(communityPatchesUrl(search))
         }
     )
 }

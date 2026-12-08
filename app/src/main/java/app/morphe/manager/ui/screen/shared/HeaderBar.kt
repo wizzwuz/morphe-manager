@@ -27,6 +27,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -67,7 +68,10 @@ fun HeaderBar(
 ) {
     val label = searchLabel ?: stringResource(R.string.search)
     val open = search?.visible == true
-    // A field restored open, such as on coming back to the page, stands open rather than opening again
+    // A field restored open, such as on coming back to the page, stands open rather than opening again,
+    // and leaves the keyboard down until it is closed and opened anew. Not told from the morph, which
+    // is already over by the time the field composes when the system turns animations off
+    var restoredOpen by remember { mutableStateOf(open) }
     val progress = remember { Animatable(if (open) 1f else 0f) }
     val focusManager = LocalFocusManager.current
     // Cleared only off the field itself: a header composed closed, as a page turned to is, would
@@ -76,7 +80,10 @@ fun HeaderBar(
     LaunchedEffect(open) {
         // The keyboard goes as the field starts to close, so what it leaves room for settles alongside
         // rather than jumping once the field is gone
-        if (!open && fieldFocused) focusManager.clearFocus()
+        if (!open) {
+            restoredOpen = false
+            if (fieldFocused) focusManager.clearFocus()
+        }
         progress.animateTo(if (open) 1f else 0f, SearchMorphSpec)
     }
     // Composed only while any of it shows, so a closed field holds no focus and takes no taps
@@ -101,11 +108,10 @@ fun HeaderBar(
             {
                 if (search != null && fieldShown.value) {
                     ListSearchField(
-                        value = search.query,
-                        onValueChange = { search.query = it },
+                        state = search.textField,
                         label = label,
                         // Only a field opened here takes the keyboard, not one restored open
-                        requestFocus = remember { progress.value < 1f },
+                        requestFocus = remember { !restoredOpen },
                         // Drawn out of the toggle's circle and back into it, fading as it nears the
                         // toggle so the two never show as one darker circle
                         modifier = Modifier.onFocusChanged { fieldFocused = it.hasFocus }.graphicsLayer {
@@ -159,7 +165,11 @@ fun HeaderBar(
             fun centered(h: Int) = (height - h) / 2
 
             navigationP?.placeRelativeWithLayer(shift, centered(navigationP.height)) { alpha = fade }
-            titleP?.placeRelativeWithLayer(navigationWidth + shift, centered(titleP.height)) { alpha = fade }
+            titleP?.placeRelativeWithLayer(navigationWidth + shift, centered(titleP.height)) {
+                alpha = fade
+                // A buffer of the title's own size would cut off what it draws past its bounds
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            }
             actionsP?.placeRelativeWithLayer(
                 width - controlsWidth + shift,
                 centered(actionsP.height)

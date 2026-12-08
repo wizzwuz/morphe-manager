@@ -1,9 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Under the title of the contributors, how many are listed for the period picked -->
+    <plurals name="contributor_count">
+        <item quantity="one">%s משתמש</item>
+        <item quantity="two">%s משתמשים</item>
+        <item quantity="other">%s משתמשים</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="one">תיקון אחד</item>
         <item quantity="two">שני תיקונים</item>
         <item quantity="other">%s תיקונים</item>
+    </plurals>
+    <plurals name="universal_patch_count">
+        <item quantity="one">%s טלאי אוניברסלי</item>
+        <item quantity="two">%s טלאים אוניברסליים</item>
+        <item quantity="other">%s טלאים אוניברסליים</item>
     </plurals>
     <!-- Subtitle of the open-source licenses page: how many libraries it lists -->
     <plurals name="library_count">
@@ -48,11 +59,6 @@
         <item quantity="one">%s מקור מוסתר. הקש כדי להציג</item>
         <item quantity="two">%s מקורות מוסתרים. הקש כדי להציג</item>
         <item quantity="other">%s מקורות מוסתרים. הקש כדי להציג</item>
-    </plurals>
-    <plurals name="sources_search_patch_matches">
-        <item quantity="one">%s תיקון תואם</item>
-        <item quantity="two">%s תיקונים תואמים</item>
-        <item quantity="other">%s תיקונים תואמים</item>
     </plurals>
     <plurals name="source_count">
         <item quantity="one">מקור אחד</item>
@@ -109,10 +115,27 @@
         <item quantity="two">%s אפליקציות מוכנות לתיקון</item>
         <item quantity="other">%s אפליקציות מוכנות לתיקון</item>
     </plurals>
+    <!-- Badge on an app of a finished queue and value of the report row on a result: how many warnings the patching logged -->
+    <plurals name="patcher_warning_count">
+        <item quantity="one">%s אזהרה אחת</item>
+        <item quantity="two">%s אזהרות</item>
+        <item quantity="other">%s אזהרות</item>
+    </plurals>
+    <!-- Notice on a finished queue: how many of its apps were patched with warnings -->
+    <plurals name="batch_patch_warned_count">
+        <item quantity="one">%s אפליקציה טופלה עם אזהרות</item>
+        <item quantity="two">%s אפליקציות תוקנו עם אזהרות</item>
+        <item quantity="other">%s אפליקציות תוקנו עם אזהרות</item>
+    </plurals>
+    <plurals name="batch_patch_left_out_count">
+        <item quantity="one">%s אפליקציה תושמט עד שיהיה לה APK שניתן להחיל עליו תיקון</item>
+        <item quantity="two">%s אפליקציות יושמטו עד שיהיה להן APK שניתן להחיל עליו תיקון</item>
+        <item quantity="other">%s אפליקציות יושמטו עד שיהיה להן APK שניתן להחיל עליו תיקון</item>
+    </plurals>
     <plurals name="batch_queue_pending_count">
-        <item quantity="one">אפליקציה %s נמצאת בתור להתקנת תיקון</item>
-        <item quantity="two">שתי אפליקציות %s נמצאות בתור להתקנת תיקון</item>
-        <item quantity="other">אפליקציות %s נמצאות בתור להתקנת תיקון</item>
+        <item quantity="one">%s אפליקציה בתור</item>
+        <item quantity="two">%s אפליקציות בתור</item>
+        <item quantity="other">%s אפליקציות בתור</item>
     </plurals>
     <plurals name="home_alerts_snoozed_count">
         <item quantity="one">%s התראה מוסתרת, לחץ כדי להציג אותה</item>
@@ -120,9 +143,15 @@
         <item quantity="other">%s התראות מוסתרות, לחץ כדי להציג אותן</item>
     </plurals>
     <plurals name="repatch_available_count">
-        <item quantity="one">%s אפליקציה ניתנת לתיקון מחדש</item>
-        <item quantity="two">%s אפליקציות נתתות לתיקון מחדש</item>
-        <item quantity="other">%s אפליפשריות נותות לתיקון מחדש</item>
+        <item quantity="one">ניתן לעדכן %s אפליקציה</item>
+        <item quantity="two">ניתן לעדכן %s אפליקציות</item>
+        <item quantity="other">ניתן לעדכן %s אפליקציות</item>
+    </plurals>
+    <!-- Shown beside a waiting queue, counting the apps not in it yet -->
+    <plurals name="repatch_available_more_count">
+        <item quantity="one">ניתן לעדכן %s אפליקציות נוספות</item>
+        <item quantity="two">ניתן לעדכן %s אפליקציות נוספות</item>
+        <item quantity="other">ניתן לעדכן %s אפליקציות נוספות</item>
     </plurals>
     <plurals name="batch_skipped_summary">
         <item quantity="one">דילוג על %s אפליקציה</item>

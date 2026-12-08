@@ -17,6 +17,7 @@ import app.morphe.manager.network.service.AssetDownloader
 import app.morphe.manager.network.service.HttpService
 import app.morphe.manager.network.utils.getOrThrow
 import app.morphe.manager.util.*
+import app.morphe.patcher.patch.compareVersions
 import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
@@ -40,6 +41,23 @@ data class PatchBundleDownloadResult(
 )
 
 typealias PatchBundleDownloadProgress = (bytesRead: Long, bytesTotal: Long?) -> Unit
+
+/** A source's changelog as its dialog shows it, see [RemotePatchBundle.fetchChangelog]. */
+data class BundleChangelog(
+    /** Newest first. */
+    val entries: List<ChangelogEntry>,
+    /** The release page of the newest of [entries]. */
+    val latestPageUrl: String?
+)
+
+private val doubleBracketLinkRegex = Regex("""\[\[([^]]+)]\(([^)]+)\)]""")
+
+private fun String.sanitizePatchChangelogMarkdown(): String =
+    doubleBracketLinkRegex.replace(this) { match ->
+        val label = match.groupValues[1]
+        val link = match.groupValues[2]
+        "[\\[$label\\]]($link)"
+    }
 
 /** What a remote bundle reaches its source with, handed to it by whoever builds the bundle. */
 class RemoteBundleServices(
@@ -157,23 +175,27 @@ sealed class RemotePatchBundle(
     /**
      * Where the "open in browser" action takes the user: the source itself, not a single release.
      *
-     * Hosts other than GitHub and GitLab have no known repository layout, so those fall back to the
+     * Hosts other than a [CodeHost] have no known repository layout, so those fall back to the
      * page URL the manifest declares and finally to the endpoint, keeping self-hosted sources on
      * their own server instead of an unrelated repository.
      */
     open val browsePageUrl: String
-        get() = inferPageUrlFromEndpoint(endpoint) ?: manifestPageUrl ?: endpoint
+        get() = repositoryUrl ?: manifestPageUrl ?: endpoint
+
+    /** The repository of a source on a [CodeHost], which its release pages are found under. */
+    open val repositoryUrl: String?
+        get() = inferPageUrlFromEndpoint(endpoint)
 
     /**
      * Where the "report an issue" action takes the user: the repository's issues page.
      *
-     * Follows the same order as [browsePageUrl] and appends the host's issues path
-     * (GitHub: /issues, GitLab: /-/issues). Hosts other than GitHub and GitLab have no known
-     * issues layout, so those land on the browse page instead of a guessed path.
+     * Follows the same order as [browsePageUrl] and appends the host's [CodeHost.issuesPath].
+     * Other hosts have no known issues layout, so those land on the browse page instead of a
+     * guessed path.
      */
     open val issuesPageUrl: String
         get() = inferIssuesUrlFromEndpoint(endpoint)
-            ?: manifestPageUrl?.let { issuesUrlForRepoUrl(it) }
+            ?: manifestPageUrl?.let(::inferIssuesUrlFromEndpoint)
             ?: browsePageUrl
 
     /** Add-source link for this source, see [addSourceLinkForEndpoint]. */
@@ -234,6 +256,87 @@ sealed class RemotePatchBundle(
      */
     open suspend fun fetchFullChangelogEntries(): List<ChangelogEntry> = emptyList()
 
+    /**
+     * What the changelog of this source shows, narrowed to [subject] with [generalChangesHeading]
+     * over the bullets that name no app.
+     *
+     * Prerelease channel: entries from the last stable release onwards.
+     * Stable: entries newer than the installed version, plus the installed version itself, with
+     * no prerelease builds, as each release already sums up the builds that led to it.
+     * A [sinceVersion] replaces both baselines with the caller's own, see [fetchChangelogSince].
+     * Falls back to the latest release's own notes if CHANGELOG.md is unavailable.
+     */
+    suspend fun fetchChangelog(
+        sinceVersion: String?,
+        subject: ChangelogSubject?,
+        generalChangesHeading: String
+    ): BundleChangelog = withContext(Dispatchers.Default) {
+        val shownEntries = if (sinceVersion != null) {
+            // A caller's baseline asks what changed since it, not including it
+            fetchChangelogSince(sinceVersion)
+        } else {
+            val allEntries = fetchChannelChangelogEntries()
+            if (usesPrerelease) {
+                // Prerelease: from the last stable release onwards
+                val lastStable = allEntries.firstOrNull { !it.isPrerelease }
+                if (lastStable != null)
+                    ChangelogParser.entriesNewerThan(allEntries, lastStable.version) + lastStable
+                else allEntries.take(30)
+            } else {
+                // Stable: from the installed version onwards
+                val installed = installedVersionSignature
+                ChangelogParser.entriesNewerThan(allEntries, installed) +
+                        listOfNotNull(installed?.let { ChangelogParser.findVersion(allEntries, it) })
+            }
+        }
+        val entries = ChangelogParser.entriesFor(shownEntries, subject, generalChangesHeading)
+        if (entries.isNotEmpty() || subject != null) {
+            BundleChangelog(
+                entries = entries,
+                latestPageUrl = entries.firstOrNull()?.version?.let { version ->
+                    repositoryUrl?.let { releasePageUrl(it, version) }
+                }
+            )
+        } else {
+            val asset = fetchLatestReleaseInfo()
+            BundleChangelog(
+                entries = listOf(
+                    ChangelogEntry(
+                        version = asset.version,
+                        date = null,
+                        content = asset.description.sanitizePatchChangelogMarkdown()
+                    )
+                ),
+                latestPageUrl = asset.pageUrl
+            )
+        }
+    }
+
+    /**
+     * The releases before those [fetchChangelog] gave as [shown], narrowed as it narrows them.
+     * History is the stable timeline, led on the prerelease channel by the dev builds of the
+     * cycle under way, which only its own changelog lists. The stable one keeps every merged dev
+     * build too, and those are left out.
+     */
+    suspend fun fetchOlderChangelog(
+        shown: List<ChangelogEntry>,
+        subject: ChangelogSubject?,
+        generalChangesHeading: String
+    ): List<ChangelogEntry> = withContext(Dispatchers.Default) {
+        val shownVersions = shown.mapTo(HashSet()) { it.version.normalizeVersion() }
+        val oldestShown = shown.lastOrNull()?.version
+        val history = fetchChannelChangelogEntries().filter { it.isPrerelease } +
+                fetchFullChangelogEntries().filterNot { it.isPrerelease }
+        val older = history.filter {
+            // Skip versions already shown above
+            it.version.normalizeVersion() !in shownVersions
+                    // A dev changelog lagging behind the stable one must not put newer
+                    // releases under the earlier ones
+                    && (oldestShown == null || !isNewerVersion(oldestShown, it.version))
+        }
+        ChangelogParser.entriesFor(older, subject, generalChangesHeading)
+    }
+
     /** Drops every cached read for this source, so the next one goes to the network. */
     fun clearChangelogCache() {
         pageUrls.remove(uid)
@@ -242,12 +345,6 @@ sealed class RemotePatchBundle(
     }
 
     companion object {
-        const val BRANCH_STABLE = "main"
-        const val BRANCH_DEV = "dev"
-
-        /** Bundle file a repository-only link resolves to. */
-        private const val DEFAULT_BUNDLE_FILE = "patches-bundle.json"
-
         internal const val CHANGELOG_CACHE_TTL = 10 * 60 * 1000L
         private val releaseInfoCache = TimedCache<String, ReleaseAsset>(CHANGELOG_CACHE_TTL)
         private val entriesCache = TimedCache<String, List<ChangelogEntry>>(CHANGELOG_CACHE_TTL)
@@ -257,19 +354,10 @@ sealed class RemotePatchBundle(
 
         /**
          * Infer the repository page URL from various endpoint formats.
-         * Returns null for hosts other than GitHub and GitLab, whose repository layout is unknown.
+         * Returns null for hosts other than a [CodeHost], whose repository layout is unknown.
          */
-        fun inferPageUrlFromEndpoint(endpoint: String): String? {
-            val (host, segments) = endpointParts(endpoint) ?: return null
-            if (segments.size < 2) return null
-
-            return when (host) {
-                "raw.githubusercontent.com", "github.com" -> "https://github.com/${segments[0]}/${segments[1]}"
-                // gitlab.com/owner/repo/-/raw/branch/... or gitlab.com/owner/repo
-                "gitlab.com" -> "https://gitlab.com/${segments[0]}/${segments[1]}"
-                else -> null
-            }
-        }
+        fun inferPageUrlFromEndpoint(endpoint: String): String? =
+            SourceUrl.parse(endpoint)?.repositoryUrl
 
         /**
          * Add-source link for [endpoint], or null when it would add a different source. The link
@@ -277,24 +365,13 @@ sealed class RemotePatchBundle(
          * the stable or dev branch qualifies.
          */
         fun addSourceLinkForEndpoint(endpoint: String, name: String?): String? {
-            val (host, segments) = endpointParts(endpoint) ?: return null
-            val branches = setOf(BRANCH_STABLE, BRANCH_DEV)
-
-            val provider = when (host) {
-                "raw.githubusercontent.com" -> "github".takeIf {
-                    segments.size == 4 && segments[2] in branches && segments[3] == DEFAULT_BUNDLE_FILE
-                }
-
-                "gitlab.com" -> "gitlab".takeIf {
-                    segments.size == 6 && segments[2] == "-" && segments[3] == "raw" &&
-                            segments[4] in branches && segments[5] == DEFAULT_BUNDLE_FILE
-                }
-
-                else -> null
-            } ?: return null
+            val source = SourceUrl.parse(endpoint) ?: return null
+            val branch = source.branch?.takeIf { it == BRANCH_STABLE || it == BRANCH_DEV } ?: return null
+            val rootBundle = source.rawFileUrl(branch, DEFAULT_BUNDLE_FILE) ?: return null
+            if ("https://${source.host}/${source.segments.joinToString("/")}" != rootBundle) return null
 
             return buildString {
-                append("$MORPHE_WEBSITE_URL$ADD_SOURCE_PATH?$provider=${segments[0]}/${segments[1]}")
+                append("$MORPHE_WEBSITE_URL$ADD_SOURCE_PATH?${source.repositoryKey}")
                 name?.takeIf { it.isNotBlank() }?.let {
                     append("&name=").append(URLEncoder.encode(it, "UTF-8").replace("+", "%20"))
                 }
@@ -302,47 +379,24 @@ sealed class RemotePatchBundle(
         }
 
         /**
-         * [PatchBundleSource.patchSourceEntry] of a remote source: the repository on GitHub and
-         * GitLab whatever the branch, file or pull request, otherwise the host and path. The
+         * [PatchBundleSource.patchSourceEntry] of a remote source: the repository on a [CodeHost]
+         * whatever the branch, file or pull request, otherwise the host and path. The
          * query and user info are left out, as they can hold a token.
          */
         fun patchSourceEntryForEndpoint(endpoint: String): String {
-            val (host, segments) = endpointParts(endpoint) ?: return "url=unknown"
-            val entry = when {
-                segments.size >= 2 && (host == "raw.githubusercontent.com" || host == "github.com") ->
-                    "github=${segments[0]}/${segments[1]}"
-
-                segments.size >= 2 && host == "gitlab.com" -> "gitlab=${segments[0]}/${segments[1]}"
-                else -> "url=" + (listOf(host) + segments).joinToString("/")
-            }
+            val source = SourceUrl.parse(endpoint) ?: return "url=unknown"
+            val entry = source.repositoryKey
+                ?: ("url=" + (listOf(source.host) + source.segments).joinToString("/"))
             // Commas separate entries, and the API takes printable ASCII only
             return entry.replace(",", "%2C").filter { it in '!'..'~' }
                 .take(MAX_PATCH_SOURCE_ENTRY_LENGTH)
         }
 
-        /** Lowercased host and path segments of [endpoint], or null when it is not a valid URL. */
-        private fun endpointParts(endpoint: String): Pair<String, List<String>>? = try {
-            val uri = java.net.URI(endpoint)
-            uri.host?.lowercase(java.util.Locale.US)?.let { host ->
-                host to uri.path.orEmpty().trim('/').split('/').filter { it.isNotBlank() }
-            }
-        } catch (_: Exception) {
-            null
-        }
-
         /**
-         * Infer the issues page URL from various endpoint formats.
-         * Returns null for hosts other than GitHub and GitLab, whose issues layout is unknown.
+         * Issues page of the repository [url] points at, be it the repository page, a release or a
+         * raw file. Returns null for hosts other than a [CodeHost], whose issues layout is unknown.
          */
-        fun inferIssuesUrlFromEndpoint(endpoint: String): String? =
-            inferPageUrlFromEndpoint(endpoint)?.let { issuesUrlForRepoUrl(it) }
-
-        /** Appends the host's issues path to an already resolved repository URL. */
-        fun issuesUrlForRepoUrl(repoUrl: String): String? = when {
-            repoUrl.startsWith("https://github.com/") -> "$repoUrl/issues"
-            repoUrl.startsWith("https://gitlab.com/") -> "$repoUrl/-/issues"
-            else -> null
-        }
+        fun inferIssuesUrlFromEndpoint(url: String): String? = SourceUrl.parse(url)?.issuesUrl
     }
 
     val installedVersionSignature: String? get() = installedVersionSignatureInternal
@@ -367,58 +421,14 @@ class JsonPatchBundle(
      * The branch the endpoint URL currently points to.
      * Returns null if the URL uses refs/heads/... or is not a recognized format.
      */
-    val endpointBranch: String? get() = extractBranch(endpoint)
+    val endpointBranch: String? get() = SourceUrl.parse(endpoint)?.branch
 
     /**
-     * Returns [url] with its branch segment replaced by [targetBranch].
-     *
-     * Supports:
-     * - https://raw.githubusercontent.com/owner/repo/branch/path/file.json
-     * - https://github.com/owner/repo/tree|blob/branch/path/file.json
-     * - https://gitlab.com/owner/repo/-/raw/branch/path/file.json
-     *
-     * Returns the original [url] unchanged for unrecognized hosts, `refs/heads/...` links,
-     * or when parsing fails.
+     * Returns the raw file [url] points at on [targetBranch], or [url] unchanged when it names no
+     * branch of a [CodeHost] repository, such as a `refs/heads/...` link, or no file.
      */
-    private fun switchBranchInUrl(url: String, targetBranch: String): String {
-        return try {
-            val uri = java.net.URI(url)
-            val host = uri.host?.lowercase(java.util.Locale.US)
-            when (host) {
-                "raw.githubusercontent.com" -> {
-                    val parts = uri.path.trim('/').split('/')
-                    if (parts.size < 3) return url
-                    // Don't modify refs/heads/... - it's a direct immutable link
-                    if (parts[2] == "refs") return url
-                    val newPath = "/${parts[0]}/${parts[1]}/$targetBranch/${parts.drop(3).joinToString("/")}"
-                    "https://raw.githubusercontent.com$newPath"
-                }
-                "github.com" -> {
-                    // Parse: /owner/repo/tree|blob/branch/path/to/file.json
-                    val pathParts = uri.path?.trim('/')?.split('/') ?: return url
-                    if (pathParts.size < 5) return url // Need at least: owner, repo, tree/blob, branch, file
-                    val type = pathParts[2] // "tree" or "blob"
-                    if (type !in listOf("tree", "blob")) return url
-                    val owner = pathParts[0]
-                    val repo = pathParts[1]
-                    val filePath = pathParts.drop(4).joinToString("/")
-                    "https://raw.githubusercontent.com/$owner/$repo/$targetBranch/$filePath"
-                }
-                "gitlab.com" -> {
-                    // Format: owner/repo/-/raw/BRANCH/path/file.json
-                    val parts = uri.path.trim('/').split('/').toMutableList()
-                    val rawIndex = parts.indexOf("raw")
-                    if (rawIndex >= 0 && parts.getOrNull(rawIndex - 1) == "-") {
-                        parts[rawIndex + 1] = targetBranch
-                        "https://gitlab.com/${parts.joinToString("/")}"
-                    } else url
-                }
-                else -> url // Unknown host, return as-is
-            }
-        } catch (_: Exception) {
-            url // If parsing fails, return original URL
-        }
-    }
+    private fun switchBranchInUrl(url: String, targetBranch: String): String =
+        SourceUrl.parse(url)?.takeIf { it.branch != null }?.rawFileUrl(targetBranch) ?: url
 
     /**
      * The endpoint on [branch], see [switchBranchInUrl]. Only an endpoint on `BRANCH_STABLE` or
@@ -527,44 +537,7 @@ class JsonPatchBundle(
          * explicitly points to the `BRANCH_STABLE` or `BRANCH_DEV` branch can.
          */
         fun supportsPrerelease(endpoint: String): Boolean =
-            extractBranch(endpoint).let { it == BRANCH_STABLE || it == BRANCH_DEV }
-
-        /**
-         * Extracts the branch name from a GitHub or GitLab URL.
-         *
-         * Supported formats:
-         * - raw.githubusercontent.com/owner/repo/BRANCH/path  (returns null for refs/heads/...)
-         * - github.com/owner/repo/tree|blob/BRANCH/path
-         * - gitlab.com/owner/repo/-/raw/BRANCH/path
-         */
-        internal fun extractBranch(url: String): String? {
-            return try {
-                val uri = java.net.URI(url)
-                val host = uri.host?.lowercase(java.util.Locale.US)
-                val parts = uri.path.trim('/').split('/')
-                when (host) {
-                    "raw.githubusercontent.com" -> {
-                        // Format: owner/repo/BRANCH/path...
-                        // But refs/heads/BRANCH is a direct file link - not switchable
-                        val branch = parts.getOrNull(2) ?: return null
-                        if (branch == "refs") null else branch
-                    }
-                    "github.com" -> {
-                        if (parts.size >= 4 && parts[2] in listOf("tree", "blob")) parts[3] else null
-                    }
-                    "gitlab.com" -> {
-                        // Format: owner/repo/-/raw/BRANCH/path...
-                        val rawIndex = parts.indexOf("raw")
-                        if (rawIndex >= 0 && parts.getOrNull(rawIndex - 1) == "-")
-                            parts.getOrNull(rawIndex + 1)
-                        else null
-                    }
-                    else -> null
-                }
-            } catch (_: Exception) {
-                null
-            }
-        }
+            SourceUrl.parse(endpoint)?.branch.let { it == BRANCH_STABLE || it == BRANCH_DEV }
     }
 }
 
@@ -587,7 +560,7 @@ class APIPatchBundle(
         .let { it.copy(publicKey = it.publicKey ?: SOURCE_SIGNING_KEY) }
 
     // The endpoint is the API identifier rather than a browsable URL
-    override val browsePageUrl: String get() = SOURCE_REPO_URL
+    override val repositoryUrl: String get() = SOURCE_REPO_URL
 
     override val issuesPageUrl: String get() = "$SOURCE_REPO_URL/issues"
 
@@ -678,30 +651,20 @@ class GitHubPullRequestBundle(
                             ZipInputStream(httpResponse.bodyAsChannel().toInputStream()).use { zis ->
                                 // Use larger buffer for faster I/O (512 KB)
                                 val buffer = ByteArray(512 * 1024)
-                                var copiedBytes = 0L
-                                var lastReportedBytes = 0L
-                                var lastReportedAt = 0L
+                                val progress = ThrottledDownloadProgress(onProgress)
                                 var extractedTotal: Long? = null
 
                                 var entry = zis.nextEntry
                                 while (entry != null) {
-                                    if (!entry.isDirectory && entry.name.endsWith(".mpp")) {
+                                    if (!entry.isDirectory && entry.name.endsWith(".$MPP_EXTENSION")) {
                                         extractedTotal = entry.size.takeIf { it > 0 }
 
                                         while (true) {
                                             val read = zis.read(buffer)
                                             if (read == -1) break
                                             patchOutput.write(buffer, 0, read)
-                                            copiedBytes += read.toLong()
-                                            val now = System.currentTimeMillis()
-                                            // Report progress less frequently: every 256KB or 500ms
-                                            if (copiedBytes - lastReportedBytes >= 256 * 1024 || now - lastReportedAt >= 500) {
-                                                lastReportedBytes = copiedBytes
-                                                lastReportedAt = now
-                                                // Update total size if we now have extracted size
-                                                val currentTotal = extractedTotal ?: archiveSize
-                                                onProgress?.invoke(copiedBytes, currentTotal)
-                                            }
+                                            // The extracted size, once known, is the real total
+                                            progress.copied(read, extractedTotal ?: archiveSize)
                                         }
                                         break
                                     }
@@ -709,40 +672,28 @@ class GitHubPullRequestBundle(
                                     entry = zis.nextEntry
                                 }
 
-                                if (copiedBytes <= 0L) {
+                                if (progress.bytes <= 0L) {
                                     throw IOException("No .mpp file found in the PR artifact")
                                 }
-                                // Final progress - use actual copied bytes as total if we don't have size
-                                val finalTotal = extractedTotal ?: archiveSize ?: copiedBytes
-                                onProgress?.invoke(copiedBytes, finalTotal)
+                                progress.finished(extractedTotal ?: archiveSize)
                             }
                         } else {
                             // Raw .mpp artifact - stream directly without unzipping
                             val buffer = ByteArray(512 * 1024)
                             val channel = httpResponse.bodyAsChannel()
-                            var copiedBytes = 0L
-                            var lastReportedBytes = 0L
-                            var lastReportedAt = 0L
+                            val progress = ThrottledDownloadProgress(onProgress)
 
                             while (!channel.isClosedForRead) {
                                 val read = channel.readAvailable(buffer)
                                 if (read <= 0) continue
                                 patchOutput.write(buffer, 0, read)
-                                copiedBytes += read.toLong()
-                                val now = System.currentTimeMillis()
-                                // Report progress less frequently: every 256KB or 500ms
-                                if (copiedBytes - lastReportedBytes >= 256 * 1024 || now - lastReportedAt >= 500) {
-                                    lastReportedBytes = copiedBytes
-                                    lastReportedAt = now
-                                    // Update total size if we now have extracted size
-                                    onProgress?.invoke(copiedBytes, archiveSize)
-                                }
+                                progress.copied(read, archiveSize)
                             }
 
-                            if (copiedBytes <= 0L) {
+                            if (progress.bytes <= 0L) {
                                 throw IOException("Empty .mpp artifact received from PR")
                             }
-                            onProgress?.invoke(copiedBytes, archiveSize ?: copiedBytes)
+                            progress.finished(archiveSize)
                         }
                     }
                 }
@@ -775,4 +726,30 @@ class GitHubPullRequestBundle(
         enabled,
         services
     )
+}
+
+/**
+ * Bytes copied by a download, reported at most every 256 KB or 500 ms so a fast link does not
+ * flood the UI, and once more when the copy ends.
+ */
+private class ThrottledDownloadProgress(private val onProgress: PatchBundleDownloadProgress?) {
+    var bytes = 0L
+        private set
+    private var reportedBytes = 0L
+    private var reportedAt = 0L
+
+    fun copied(read: Int, total: Long?) {
+        bytes += read
+        val now = System.currentTimeMillis()
+        if (bytes - reportedBytes >= 256 * 1024 || now - reportedAt >= 500) {
+            reportedBytes = bytes
+            reportedAt = now
+            onProgress?.invoke(bytes, total)
+        }
+    }
+
+    /** The final report, which falls back to the bytes copied when the size was never known. */
+    fun finished(total: Long?) {
+        onProgress?.invoke(bytes, total ?: bytes)
+    }
 }

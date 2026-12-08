@@ -101,12 +101,12 @@ dependencies {
 
     // Unit tests
     testImplementation(libs.kotlin.test.junit)
-}
-
-// The full Kotlin reflection comes with the patcher, yet neither it, the patches nor the app go
-// beyond the reflection of the standard library, as the patcher host already runs without it
-configurations.configureEach {
-    if (name.endsWith("RuntimeClasspath")) exclude(group = "org.jetbrains.kotlin", module = "kotlin-reflect")
+    // Compose UI under Robolectric, for behavior only a composition shows
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    // Checks the dependency graph, which only fails at runtime otherwise
+    testImplementation(libs.koin.test)
+    debugImplementation(libs.compose.ui.test.manifest)
 }
 
 /**
@@ -146,27 +146,48 @@ val translationTags = translations.joinToString(prefix = "{", postfix = "}") { (
 }
 
 /**
- * An Android build of OpenJDK by AngelAuraMC, pinned by [sha256].
- *
- * @param feature The feature release, which the JDK that links its image has to match.
- * @param platform The platform its modules are linked for, as jmod names it.
+ * The release of MorpheApp/morphe-jvm the runtimes come from: the OpenJDK that Termux builds for
+ * Android, with the patches Morphe needs on top.
  */
-data class EmbeddedJvm(val feature: Int, val file: String, val sha256: String, val platform: String) {
-    val url get() = "https://github.com/AngelAuraMC/angelauramc-openjdk-build/releases/download/download_jre$feature/$file"
+val embeddedJvmRelease = "jdk-25.0.5.1-2"
+
+/** The feature release of [embeddedJvmRelease], which the JDK that links its image has to match. */
+val embeddedJvmFeature = embeddedJvmRelease.removePrefix("jdk-").substringBefore('.').toInt()
+
+/**
+ * The JVM the app embeds for one ABI, the runtime of [embeddedJvmRelease] for it, pinned by [sha256].
+ *
+ * @param arch The architecture of the runtime, as Termux names it.
+ */
+data class EmbeddedJvm(val arch: String, val sha256: String) {
+    val url get() = "https://github.com/MorpheApp/morphe-jvm/releases/download/$embeddedJvmRelease/openjdk-$arch.tar.xz"
 }
 
 /**
  * The JVM the app embeds for patching per ABI it ships one for. A 32 bit x86 device patches inside
  * the app instead.
  *
- * 25 in a 64-bit process, whose compact object headers leave a large run room for about 8% more.
- * 17 on 32-bit ARM, as the JIT of 25 there loops for good on loading the patches, C1 alone
- * included, in more than one build of it. PatcherProcesses tunes each by the bitness of the process.
+ * The OpenJDK of Termux, built for Android, runs as a process of its own, see JvmInstallation. On
+ * 32-bit ARM every build of 25 made with clang loops for good once it profiles, which morphe-jvm
+ * patches, see its README.
  */
 val embeddedJvms = mapOf(
-    "arm64-v8a" to EmbeddedJvm(25, "jre25-android-arm64.tar.xz", "d3eb7afe2240c26728a1bb440502c5f18ac3883e932d202dd7f0c9bcbbce4c37", "linux-aarch64"),
-    "armeabi-v7a" to EmbeddedJvm(17, "jre17-android-arm.tar.xz", "4a9134f1ebf6340dd855805d351712462cddab6f3c2684da7e7da10ccf06648d", "linux-arm"),
-    "x86_64" to EmbeddedJvm(25, "jre25-android-x86_64.tar.xz", "7fca862ee1b2d5fe23cd9c9c3d9b7ad3c241947ad1a6cc9464ef2e674867105d", "linux-amd64")
+    "arm64-v8a" to EmbeddedJvm(arch = "aarch64", sha256 = "88f7d91ae6fdd5c12341566b0ebff8c16353bcca4735ecad47e8d9a52162f2df"),
+    "armeabi-v7a" to EmbeddedJvm(arch = "arm", sha256 = "5784c5f41ac389f00e27709ea0b3a537c0a924fe627a93a70626f7bae726608e"),
+    "x86_64" to EmbeddedJvm(arch = "x86_64", sha256 = "e8275c6ba1c5e3a19801cc91ae2b1ab6c6d9ebe1ec4b221486568497a5d7cdaa")
+)
+
+/**
+ * What of a build the linked modules need: the server VM, the native libraries of the modules, the
+ * libraries of Termux they link against with their notices, and their configuration.
+ */
+val embeddedJvmFiles = listOf(
+    "lib/libjli.so", "lib/server/libjvm.so",
+    "lib/libjava.so", "lib/libjimage.so", "lib/libzip.so", "lib/libnet.so", "lib/libnio.so",
+    "lib/libverify.so", "lib/libmanagement.so", "lib/libsyslookup.so",
+    "lib/libandroid-spawn.so", "lib/libc++_shared.so", "lib/libz.so.1",
+    "legal/libandroid-spawn", "legal/libc++", "legal/zlib",
+    "lib/jvm.cfg", "lib/tzdb.dat", "lib/security", "conf"
 )
 
 /**
@@ -174,37 +195,40 @@ val embeddedJvms = mapOf(
  * beyond that, so a patch that runs inside the app also runs in the JVM.
  */
 val embeddedJvmModules = listOf(
-    "java.base", "java.logging", "java.xml", "java.sql", "jdk.unsupported", "jdk.charsets", "jdk.crypto.ec",
+    // Elliptic curve cryptography is part of java.base since 22, which leaves jdk.crypto.ec empty
+    "java.base", "java.logging", "java.xml", "java.sql", "jdk.unsupported", "jdk.charsets",
     // The time spent collecting garbage, which the host watches for a heap too small for the run
     "java.management"
 )
 
 /**
- * What of a build the linked modules need, its native libraries above all, whichever of them the
- * build has. A build ships the server VM, but for the 32-bit ARM one, which ships the client VM.
+ * The name the launcher of the JVM, bin/java of a build, ships under as a native library of the app,
+ * the only files Android lets an app execute.
  */
-val embeddedJvmFiles = listOf(
-    "lib/*/libjvm.so",
-    "lib/libjava.so", "lib/libjimage.so", "lib/libzip.so", "lib/libnet.so", "lib/libnio.so",
-    "lib/libverify.so", "lib/libmanagement.so",
-    // Only in 25, whose java.base looks up native symbols through it
-    "lib/libsyslookup.so",
-    "lib/jvm.cfg", "lib/tzdb.dat", "lib/security", "conf"
-)
+val embeddedJvmLauncherLibrary = "libjava_exec.so"
+
+/** Where downloaded builds are kept between builds, as they rarely change. */
+val embeddedJvmDownloads = File(gradle.gradleUserHomeDir, "caches/morphe-embedded-jvm")
+
+/** The task name part of an ABI, such as Arm64v8a. */
+fun abiTaskName(abi: String) = abi.replace("-", "").replace("_", "").replaceFirstChar(Char::uppercase)
 
 val embeddedJvmTasks = embeddedJvms.map { (abi, build) ->
-    tasks.register<PrepareEmbeddedJvmTask>("prepareEmbeddedJvm${abi.replace("-", "").replace("_", "").replaceFirstChar(Char::uppercase)}") {
+    tasks.register<PrepareEmbeddedJvmTask>("prepareEmbeddedJvm${abiTaskName(abi)}") {
         group = "build"
         description = "Links the embedded JVM for $abi."
         url.set(build.url)
         sha256.set(build.sha256)
-        targetPlatform.set(build.platform)
+        arch.set(build.arch)
         modules.set(embeddedJvmModules)
         runtimeFiles.set(embeddedJvmFiles)
-        jdk.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(build.feature)) })
-        downloadCache.set(File(gradle.gradleUserHomeDir, "caches/morphe-embedded-jvm"))
+        this.abi.set(abi)
+        launcherLibraryName.set(embeddedJvmLauncherLibrary)
+        jdk.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(embeddedJvmFeature)) })
+        downloadCache.set(embeddedJvmDownloads)
         outputArchive.set(layout.buildDirectory.file("intermediates/embeddedJvm/$abi.zip.xz"))
         outputImage.set(layout.buildDirectory.file("intermediates/embeddedJvm/$abi.modules"))
+        nativeLibraries.set(layout.buildDirectory.dir("generated/embeddedJvmLauncher/$abi"))
     }
 }
 
@@ -212,7 +236,7 @@ val embeddedJvmTasks = embeddedJvms.map { (abi, build) ->
 val embeddedJvmAbis = embeddedJvms.keys.joinToString(prefix = "{", postfix = "}") { abi -> "\"$abi\"" }
 
 /** Changes with whatever goes into the runtime, which the app then unpacks again. */
-val embeddedJvmId = (embeddedJvms.values.map { build -> build.sha256 } + embeddedJvmModules + embeddedJvmFiles)
+val embeddedJvmId = (embeddedJvms.values.map { it.sha256 } + embeddedJvmFiles + embeddedJvmModules)
     .hashCode().toUInt().toString(16)
 
 /** Assets the embedded JVM runs from, read by JvmInstallation. */
@@ -226,9 +250,14 @@ val embeddedJvmAssets = tasks.register<EmbeddedJvmAssetsTask>("embeddedJvmAssets
     outputDirectory.set(layout.buildDirectory.dir("generated/embeddedJvm"))
 }
 
+/** Whether to build without the baseline profile of the app, for scripts/record-baseline-profile.py to record a new one. */
+val recordProfile = project.hasProperty("recordProfile")
+
 android {
     namespace = "app.morphe.manager"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "app.morphe.manager"
@@ -246,20 +275,17 @@ android {
         val versionCodeOffset = 10010100
         versionCode = timestampVersionCode + versionCodeOffset
 
-        // Expose the resolved morphe-patcher version so PatcherViewModel can compare it
-        // against the Patcher-Version declared in .mpp bundle manifests at runtime.
-        buildConfigField("String", "PATCHER_VERSION", "\"${libs.versions.morphe.patcher.get()}\"")
-
         buildConfigField("String[]", "TRANSLATIONS", translationTags)
 
         buildConfigField("String[]", "EMBEDDED_JVM_ABIS", embeddedJvmAbis)
         buildConfigField("String", "EMBEDDED_JVM_ID", "\"$embeddedJvmId\"")
+        buildConfigField("String", "EMBEDDED_JVM_LAUNCHER_LIBRARY", "\"$embeddedJvmLauncherLibrary\"")
 
-        // The embedded JVM links against the shared C++ runtime, which the app ships alongside the launcher
+        // The launcher is plain C, which needs no C++ runtime
         @Suppress("UnstableApiUsage")
         externalNativeBuild {
             cmake {
-                arguments += "-DANDROID_STL=c++_shared"
+                arguments += "-DANDROID_STL=none"
                 // Only an ABI the app ships a JVM for starts one
                 abiFilters += embeddedJvms.keys
             }
@@ -305,6 +331,8 @@ android {
 
     // Unit tests run on the JVM, where android.util.Log is only a stub
     testOptions.unitTests.isReturnDefaultValues = true
+    // Robolectric reads the merged manifest and resources to start the activity a Compose test runs in
+    testOptions.unitTests.isIncludeAndroidResources = true
 
     dependenciesInfo {
         includeInApk = false
@@ -364,6 +392,10 @@ android {
         @Suppress("UnstableApiUsage")
         generateLocaleConfig = true
     }
+
+    // A profile recorded from an app that has one would keep every rule of it for good
+    @Suppress("UnstableApiUsage")
+    if (recordProfile) sourceSets.named("main") { baselineProfiles.directories.clear() }
 
     buildFeatures {
         compose = true
@@ -444,6 +476,8 @@ tasks {
             events(TestLogEvent.FAILED)
             exceptionFormat = TestExceptionFormat.FULL
         }
+        // Robolectric sets up the shared memory of Android 16 through the JDK's own internals
+        jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED")
     }
 }
 
@@ -503,6 +537,9 @@ androidComponents {
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateLauncherIcons, GenerateLauncherIconsTask::kotlinDirectory)
         variant.sources.manifests.addGeneratedManifestFile(generateLauncherIcons, GenerateLauncherIconsTask::manifestFile)
         variant.sources.assets?.addGeneratedSourceDirectory(embeddedJvmAssets, EmbeddedJvmAssetsTask::outputDirectory)
+        embeddedJvmTasks.forEach { task ->
+            variant.sources.jniLibs?.addGeneratedSourceDirectory(task, PrepareEmbeddedJvmTask::nativeLibraries)
+        }
 
         val variantName = variant.name.replaceFirstChar(Char::uppercase)
         val licensesAssets = tasks.register<LicensesAssetsTask>("${variant.name}LicensesAssets") {
@@ -515,5 +552,16 @@ androidComponents {
             licenseUrls.set(licensesByUrl)
         }
         variant.sources.assets?.addGeneratedSourceDirectory(licensesAssets, LicensesAssetsTask::outputDirectory)
+
+        // ART never compiles a debuggable app, so the Android Gradle plugin builds no profile for one
+        if (!variant.debuggable && !recordProfile) {
+            val embeddedProfileAssets = tasks.register<EmbeddedProfileAssetsTask>("${variant.name}EmbeddedProfileAssets") {
+                group = "build"
+                description = "Lays out the baseline profile of the $variantName build as an asset ART compiles it with."
+                // Only there once the variant has its tasks
+                compiledProfile.from(provider { tasks.named("compile${variantName}ArtProfile") })
+            }
+            variant.sources.assets?.addGeneratedSourceDirectory(embeddedProfileAssets, EmbeddedProfileAssetsTask::outputDirectory)
+        }
     }
 }

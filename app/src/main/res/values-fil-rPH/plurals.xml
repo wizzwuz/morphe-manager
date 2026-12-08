@@ -1,8 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Under the title of the contributors, how many are listed for the period picked -->
+    <plurals name="contributor_count">
+        <item quantity="one">%s user</item>
+        <item quantity="other">%s user</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="one">%s na-patch</item>
         <item quantity="other">%s mga na-patch</item>
+    </plurals>
+    <plurals name="universal_patch_count">
+        <item quantity="one">%s na universal patch</item>
+        <item quantity="other">%s na mga universal patch</item>
     </plurals>
     <!-- Subtitle of the open-source licenses page: how many libraries it lists -->
     <plurals name="library_count">
@@ -39,10 +48,6 @@
     <plurals name="expert_mode_hidden_sources_notice">
         <item quantity="one">Nakatago ang %s na pinagmumulan. I-tap upang ipakita</item>
         <item quantity="other">Nakatago ang %s na pinagmumulan. I-tap upang ipakita</item>
-    </plurals>
-    <plurals name="sources_search_patch_matches">
-        <item quantity="one">%s katugmang patch</item>
-        <item quantity="other">%s katugmang patch</item>
     </plurals>
     <plurals name="source_count">
         <item quantity="one">%s mapagkukunan</item>
@@ -88,21 +93,44 @@
         <item quantity="one">Ang %s app ay handa nang i-patch</item>
         <item quantity="other">Ang %s apps ay handa nang i-patch</item>
     </plurals>
+    <!-- Badge on an app of a finished queue and value of the report row on a result: how many warnings the patching logged -->
+    <plurals name="patcher_warning_count">
+        <item quantity="one">%s babala</item>
+        <item quantity="other">%s babala</item>
+    </plurals>
+    <!-- Notice on a finished queue: how many of its apps were patched with warnings -->
+    <plurals name="batch_patch_warned_count">
+        <item quantity="one">%s app ang na-patch na may mga babala</item>
+        <item quantity="other">%s app ang na-patch na may mga babala</item>
+    </plurals>
+    <plurals name="batch_patch_left_out_count">
+        <item quantity="one">%s app ang hindi maisasama hangga\'t wala itong APK na maaaring i-patch</item>
+        <item quantity="other">%s apps ang hindi maisasama hangga\'t wala silang APK na maaaring i-patch</item>
+    </plurals>
     <plurals name="batch_queue_pending_count">
-        <item quantity="one">%s app queued for patching</item>
-        <item quantity="other">%s apps queued for patching</item>
+        <item quantity="one">%s app sa queue</item>
+        <item quantity="other">%s apps sa queue</item>
     </plurals>
     <plurals name="home_alerts_snoozed_count">
         <item quantity="one">%s itaong notification, i-tap para ipakita ito</item>
         <item quantity="other">%s itaong notifications, i-tap para ipakita sila</item>
     </plurals>
     <plurals name="repatch_available_count">
-        <item quantity="one">%s app ay maaaring i-repatch</item>
-        <item quantity="other">%s apps ay maaaring i-repatch</item>
+        <item quantity="one">%s app ang maaaring i-update</item>
+        <item quantity="other">%s apps ang maaaring i-update</item>
+    </plurals>
+    <!-- Shown beside a waiting queue, counting the apps not in it yet -->
+    <plurals name="repatch_available_more_count">
+        <item quantity="one">%s pang app ang maaaring i-update</item>
+        <item quantity="other">%s pang apps ang maaaring i-update</item>
     </plurals>
     <plurals name="batch_skipped_summary">
         <item quantity="one">Hindi isinama ang %s app</item>
         <item quantity="other">Hindi isinama ang %s apps</item>
+    </plurals>
+    <plurals name="settings_system_import_skipped_sources">
+        <item quantity="one">Na-import, maliban sa mga pinili mula sa %s source na hindi naidagdag sa device na ito</item>
+        <item quantity="other">Na-import, maliban sa mga pinili mula sa %s sources na hindi naidagdag sa device na ito</item>
     </plurals>
     <plurals name="home_app_info_repatch_cleaned_invalid_data">
         <item quantity="one">Inalis ang %s na outdated patch mula sa nakaimbak na seleksyon</item>

@@ -5,8 +5,16 @@
     <string name="home_other_apps_action">Digər tətbiqləri seç</string>
     <string name="home_not_patched_yet">Hələ yamaqlanmayıb</string>
     <string name="home_unpatched_version_installed">Yamaqlanmayan versiya quraşdırılıb</string>
-    <string name="home_unpatched_badge">Yamaqlanmayıb</string>
+    <string name="home_app_status_newer_version">%s \'ə yenilə</string>
+    <string name="home_app_status_newer_patches">Yeni yamaqlar</string>
+    <!-- Mark on the card of an app built for a device other than a phone -->
+    <string name="form_factor_tv">TV</string>
+    <!-- Named beside the other marks when one app has a build for a phone and for another device -->
+    <string name="form_factor_mobile">Telefon</string>
+    <string name="form_factor_automotive">Avtomobil</string>
     <string name="home_no_patches_available">Yamaqlar əlçatan deyil</string>
+    <string name="home_no_patches_for_build">Bu tətbiqin %s quruluşu üçün yamaqlar yoxdur</string>
+    <string name="home_no_patches_for_phone_build">Bu tətbiqin telefon quruluşu üçün yamaqları yoxdur</string>
     <string name="home_app_hide_title">Bu tətbiq gizlədilsin?</string>
     <string name="home_more_apps_title">Daha çox tətbiq</string>
     <string name="home_more_apps_hide_title">Bu kartı gizlətsin?</string>
@@ -38,6 +46,7 @@
     <!-- Asked when a .mpp file opened from a file manager is another version of a local source, %s being its name -->
     <string name="mpp_import_update_message">Bu, %s tətbiqinin yeni versiyasıdır. Onu yeniləmək istəyirsiniz?</string>
     <string name="mpp_import_unreadable">Bu fayl oxuna bilməz</string>
+    <string name="incoming_file_not_patch_source">Bu fayl yamaq mənbəyi deyil</string>
     <!-- Home Screen - Update Notifications -->
     <string name="home_update_available">Əlçatan Morphe yenilənməsi</string>
     <string name="home_update_available_subtitle">Yeni versiya quraşdırılmağa hazırdır</string>
@@ -49,13 +58,12 @@
     <string name="home_outdated_manager_subtitle">Bəzi yamaq mənbələrinin daha yeni versiyaya ehtiyacı var</string>
     <string name="home_held_back_title">Yamaq mənbəyi Morphe-ni xətaya saldı</string>
     <string name="home_held_back_subtitle">Tətbiqin başladıla bilməsi üçün bu ötürüldü. Baxmaq üçün toxun</string>
-    <string name="home_metered_skipped_title">Mobil datada yeniləmələr dayandırıldı</string>
-    <string name="home_metered_skipped_subtitle">Mobil datada yeniləmələri qəbul etmək üçün toxun</string>
-    <string name="home_repatch_available_subtitle">Hamısını növbəyə qoymaq üçün toxun</string>
+    <string name="home_source_updates_title">Yamaq yenilənməsi var</string>
+    <string name="home_source_updates_subtitle">Onları yükləmək üçün toxun</string>
+    <string name="home_repatch_available_subtitle">Yeni yamaqlar və ya tətbiq versiyaları</string>
+    <string name="home_repatch_available_add_subtitle">Növbəyə əlavə etmək üçün toxun</string>
     <string name="home_update_error">Yenilənmə uğursuz oldu</string>
     <string name="home_update_error_subtitle">Mənbələri yeniləyərkən nəsə səhv oldu</string>
-    <string name="home_update_skipped_metered">Yenilənmələr ötürüldü</string>
-    <string name="home_update_skipped_metered_subtitle">Mobil data işləkdir</string>
     <string name="home_updating_sources">Mənbələr yenilənir…</string>
     <string name="home_update_success">Mənbələri yeniləmə tamamlandı</string>
     <string name="home_update_success_subtitle">Mənbələriniz yenilənib</string>
@@ -63,15 +71,24 @@
     <string name="home_search_apps">Tətbiqləri axtar</string>
     <string name="list_options_title">Sırala və filtrlə</string>
     <string name="list_options_state_description">%1$s üzrə sıralanıb, %2$s üzrə filtrlənib</string>
+    <!-- Orders every sortable list offers -->
+    <string name="list_sort_manual">Əl ilə</string>
+    <string name="list_sort_name_asc">Ad (A–Z)</string>
+    <string name="list_sort_name_desc">Ad (Z–A)</string>
+    <string name="home_app_filter_all">Hamısı</string>
+    <string name="home_app_filter_not_patched">Yamaqlanmayıb</string>
+    <string name="home_app_filter_installed_not_patched">Quraşdırılıb, yamaqlanmayıb</string>
     <string name="home_app_filter_clones">Dublikatlar</string>
     <string name="home_app_grouping_none">Heç biri</string>
     <string name="home_app_sort_manual_hint">Tətbiqə uzun bas, sonra yenidən sıralama düyməsinə toxun</string>
-    <string name="home_app_sort_recommended">Tövsiyə olunan düzülüş</string>
-    <string name="home_app_sort_updates_first">Əvvəlcə yamaq yeniləmələri olan</string>
+    <string name="home_app_sort_recommended">Tövsiyə olunan</string>
+    <string name="home_app_sort_updates_first">Əvvəlcə yeniləmələr</string>
     <string name="home_app_sort_recently_patched">Təzəlikcə yamaqlandı</string>
     <string name="home_no_apps_title">Mövcud tətbiq yoxdur</string>
     <string name="home_no_apps_subtitle">%s bölməsində yamaq mənbəyi əlavə edin və ya mövcud olanı aktivləşdir</string>
     <string name="home_no_apps_search_subtitle">\"%s\" ilə uyuşan tətbiq yoxdur</string>
+    <!-- Heads the apps a search finds that the user left out of the sources having patches for them -->
+    <string name="home_search_left_out">Mənbələrinizdən kənarda qalıb</string>
     <string name="home_all_apps_hidden_title">Bütün tətbiqlər gizlidir</string>
     <string name="home_all_apps_hidden_subtitle">Bütün tətbiqləri əsas ekrandan gizlətmisiniz</string>
     <string name="home_no_apps_filter_title">Bu filtrə uyğun tətbiq tapılmadı</string>
@@ -83,6 +100,7 @@
     <string name="home_category_new_title">Yeni kateqoriya</string>
     <string name="home_category_rename_title">Kateqoriyanı yenidən adlandır</string>
     <string name="home_category_name">Kateqoriya adı</string>
+    <string name="home_category_name_description">Əsas ekran tətbiqlərini bu ad altında qruplaşdırır</string>
     <string name="home_category_move_to">Kateqoriyaya köçür</string>
     <string name="home_category_move_selected_title">Seçilmiş tətbiqləri köçür</string>
     <!-- %s is the name of the category -->
@@ -156,16 +174,18 @@
     <string name="sources_search">Mənbələri və yamaqları axtar</string>
     <!-- Which sources the sources page lists, each with what it keeps -->
     <string name="sources_filter_issues">Diqqət tələb edir</string>
-    <string name="sources_sort_manual">Əl ilə sıralama</string>
     <string name="sources_sort_manual_hint">Təkrar sıralamaq üçün mənbəyə uzun bas</string>
     <string name="sources_sort_last_updated">Axırıncı dəfə yeniləndi</string>
     <string name="sources_sort_enabled_first">Əvvəlcə aktivləşdirilmiş</string>
     <string name="sources_patches_source_disabled_hint">Bu mənbə qapadılıb. Onun yamaqları məlumat üçün siyahıya alınıb və tətbiq olunmur</string>
-    <string name="sources_management_open_in_browser">Brauzerdə açın</string>
+    <string name="sources_management_open_in_browser">Brauzerdə aç</string>
     <string name="sources_management_report_issue">Problemi bildir</string>
+    <string name="sources_management_export_patches">Yamaqlar faylını ixrac et</string>
+    <string name="sources_management_export_patches_success">Yamaqlar faylı saxlanıldı</string>
+    <string name="sources_management_export_patches_failed">Yamaqlar faylını ixrac etmək olmadı</string>
     <string name="sources_management_failed_to_open_url">URL açmaq uğursuzdu</string>
     <string name="sources_apps">Tətbiqlər</string>
-    <string name="sources_apps_description">İşarələnmiş tətbiqlər bu mənbədəndir. Xaric etmək və ya geri qaytarmaq üçün tətbiqə toxun. Heç bir mənbə tərəfindən daxil edilmədikdə, tətbiq sizin tərəfinizdən yamaqlanmayıbsa, əsas ekrandan çıxardılacaq</string>
+    <string name="sources_apps_description">İşarələnmiş tətbiqlər bu mənbədən gəlir. Tətbiqi çıxarmaq və ya geri qaytarmaq üçün toxun, yamaqlarını görmək üçün sürüşdür. Mənbəsiz tətbiq, yamaqlamadığınız təqdirdə, əsas səhifədən çıxır</string>
     <string name="sources_apps_brought">Bu mənbə tərəfindən təmin edilir</string>
     <string name="sources_apps_left_out">Bu mənbədən çıxarılıb</string>
     <!-- Under an app left out of a source that keeps its home screen card because the user has patched it -->
@@ -192,6 +212,7 @@
     <string name="sources_management_blocked">Bu yamaq mənbəyi bloklanıb və əlavə edilə bilməz</string>
     <string name="sources_management_source_blocked_badge">Bloklanıb</string>
     <string name="sources_management_metadata_unavailable">Əlavə Məlumat Yoxdur</string>
+    <string name="sources_management_bundle_missing_badge">Yüklənilməyib</string>
     <string name="sources_management_metadata_unavailable_hint">Uzaq üst məlumatı faylı mövcud deyil. Quraşdırılan paketlə yamaqlanma hələ də işləyir, lakin bu mənbə üçün birbaşa yenilənmə qapadılıb</string>
     <string name="sources_management_metadata_unavailable_hint_missing">Yamaq paketin yükləmək olmadı. Mənbə URL-si səhv ola bilər və ya fayl mövcud deyil</string>
     <string name="sources_management_metadata_unavailable_hint_missing_editable">Yamaq paketin yükləmək olmadı. Mənbə URL-si səhv ola bilər və ya fayl mövcud deyil. Dəyişdirmək üçün toxun</string>
@@ -208,6 +229,7 @@
     <!-- Home Screen - Sources Dialogs -->
     <string name="sources_dialog_display_name">Görünmə adı</string>
     <string name="sources_dialog_rename">Yamaq mənbəsin təkrar adlandır</string>
+    <string name="sources_dialog_renamed">Adını %s kimi adlandırdı</string>
     <string name="sources_dialog_change_url">Yamaq mənbəyinin haradan yüklənildiyini dəyişdir</string>
     <string name="sources_dialog_duplicate_name_error">Bu adla yamaq mənbəsi artıq var</string>
     <string name="sources_dialog_missing_error">Bu yamaq mənbəsin yeniləmək mümkün olmadı</string>
@@ -223,7 +245,7 @@
     <!-- %s is the name of the local source that another version of the same bundle replaces -->
     <string name="sources_dialog_local_updates">Yeniləmələr %s</string>
     <string name="sources_dialog_url_valid">Etibarlı depo və ya JSON URL</string>
-    <string name="sources_dialog_url_invalid">URL GitHub/GitLab depo və ya .json faylın göstərməlidir</string>
+    <string name="sources_dialog_url_invalid">URL GitHub, GitLab və ya Codeberg depo yaxud .json faylın göstərməlidir</string>
     <string name="sources_dialog_preinstalled">İlkin quraşdırılan</string>
     <string name="sources_dialog_community">İcma yamaqları</string>
     <string name="sources_dialog_choose_apps">Tətbiqləri seç</string>
@@ -236,6 +258,8 @@
     <string name="sources_download_fail">Mənbələri yükləmək olmadı: %s</string>
     <string name="sources_download_fail_named">\'%s\' yenilənə bilmədi. İnternet bağlantınızı yoxlayın və təkrar cəhd edin</string>
     <string name="sources_download_endpoint_not_found">\'%s\': yamaq üst məlumatı tapılmadı</string>
+    <!-- Shown on Android 17 when the Nearby devices permission, which covers the local network, is refused while a source is hosted there -->
+    <string name="sources_local_network_denied">Yaxınlıqdakı cihazlar icazəsi olmadan yerli şəbəkənizdəki mənbələr yenilənə bilməz</string>
     <string name="sources_signing_key_changed_named">\'%s\' yenilənmədi, çünki onun son buraxılışı əvvəllər istifadə edilən açarla imzalanmadı</string>
     <string name="sources_signing_key_changed_local">Fayl bu mənbənin əvvəlki açarı ilə imzalanmayıb. Ona etibar etmək üçün mənbəni sil və faylı təkrar əlavə et</string>
     <string name="sources_signing_key_trust_title">Yeni açara etibar edilsin?</string>
@@ -253,6 +277,8 @@
     <string name="home_apk_availability_recommended_label">Tövsiyə olunan</string>
     <string name="home_apk_availability_unpatched_label">Yamaqlanmayan</string>
     <string name="home_apk_availability_incompatible_label">Uyuşmaz</string>
+    <!-- %1$s is the app name, %2$s the version of the unpatched app installed on the device, such as v21.18.164 -->
+    <string name="home_apk_availability_newer_original">Bu cihazdakı orijinal %1$s, yamaqların dəstəklədiyi daha yeni olan %2$s-dir</string>
     <string name="home_apk_availability_find">Bəli, mənə bunu tapmağa kömək et</string>
     <string name="home_apk_availability_have">Xeyr, Mənim artıq var</string>
     <string name="home_apk_helper_download">Köməkçi tətbiq istifadə et</string>
@@ -276,7 +302,7 @@
     <string name="home_apk_use_installed_unverified">Quraşdırılmış tətbiqin imzasını təsdiqləmək olmadı, mümkündür ki, artıq yamaqlanmış ola bilər</string>
     <string name="home_unverified">Təsdiqlənməmiş</string>
     <string name="home_install_verification_pending">Quraşdırmanı yoxlayır...</string>
-    <string name="home_app_info_install_unverified">Morphe quraşdırılmış tətbiqin öz yamaqladığı qurulma olduğunu təsdiqləyə bilmir. Fəaliyyətlərini bərpa etmək üçün onu saxlanılan APK-dan yenidən yamaqla yaxud quraşdır</string>
+    <string name="home_app_info_install_unverified">Morphe bunun yamaqladığı quruluş olduğunu təsdiqləyə bilmir. Fəaliyyətlərini geri qaytarmaq üçün yenidən yamaqla və ya saxlanılmış APK-nı yenidən quraşdır</string>
     <string name="home_app_info_no_saved_apk">Saxlanılan APK yoxdur. Yamaqlanma APK faylını təkrar seçmək istəyəcək</string>
     <string name="home_version_requires_android">Android %s+ tələb olunur</string>
     <string name="home_apk_no_compatible_versions_title">Bu cihazda dəstəklənmir</string>
@@ -335,14 +361,16 @@ APK-nı haradan götürəcəyinizi seçin"</string>
     <string name="home_external_apk_expert_mode_required">Bu xüsusiyyət yalnız mütəxəssis rejimində əlçatandır</string>
     <!-- Home Screen - Dialog 4: Expert Mode Dialog -->
     <string name="expert_mode_search">Yamaqları axtar</string>
-    <string name="expert_mode_disable_all">Hamısını qapa</string>
-    <string name="expert_mode_enable_all">Hamısını aktivləşdir</string>
     <string name="expert_mode_enable_all_universal_pending">Ümumi yamaqlar üçün təkrar toxun</string>
     <string name="expert_mode_universal_all_warning_title">Bütün ümumi yamaqlar aktivləşdirilsin?</string>
     <string name="expert_mode_universal_all_warning_message">Ümumi yamaqlar birlikdə sınaqdan keçirilməyib. Hamısını eyni anda aktivləşdirmək ziddiyyətlərə, yamaqlamanın uğursuz olmasına və ya çökmələrə səbəb ola bilər</string>
     <string name="expert_mode_recommended">Tövsiyə olunan yamaqlar</string>
     <string name="expert_mode_reset_to_default_done">Tövsiyə olunan yamaqlar tətbiq olundu</string>
     <string name="expert_mode_selected_count">%2$s - dan %1$s ədəd seçildi</string>
+    <!-- Which build of an app with builds for several devices the patches are for, such as TV or Wear OS -->
+    <string name="expert_mode_form_factor">%s quruluşu üçün</string>
+    <!-- The same for the phone build, named as a common noun rather than by its mark -->
+    <string name="expert_mode_form_factor_mobile">Telefon quruluşu üçün</string>
     <string name="expert_mode_saved_selection">Saxlanılan seçim</string>
     <string name="expert_mode_restore_saved_done">Saxlanılan seçim bərpa olundu</string>
     <string name="expert_mode_copy_from_bundle_no_patches">Bu paketdəki yamaqlar uyğun deyil</string>
@@ -361,6 +389,11 @@ APK-nı haradan götürəcəyinizi seçin"</string>
     <string name="home_invalid_signature_title">Təsdiqlənməyən APK</string>
     <string name="home_invalid_signature_message"> &lt;b&gt;%s&lt;/b&gt; üçün seçdiyiniz APK gözlənilən imza sertifikatına uyuşmur. O, dəyişdirilən və ya etibarsız mənbədən ola bilər.</string>
     <string name="home_invalid_signature_badge">Bu APK əsil olmaya bilər</string>
+    <string name="home_invalid_signature_broken_message">&lt;b&gt;%s&lt;/b&gt; üçün seçdiyiniz APK imza yoxlamasından keçə bilmir. Çox güman ki, zədələnib və ya hələ tam yüklənməyib, ona görə də yenidən yükləyin və ya başqa fayl seçin</string>
+    <string name="home_invalid_signature_broken_badge">Bu APK zədələnmiş və ya natamam ola bilər</string>
+    <string name="home_invalid_signature_expected">Gözlənilən sertifikat</string>
+    <string name="home_invalid_signature_actual">APK Sertifikatı</string>
+    <string name="home_invalid_signature_none">Etibarlı imza yoxdur</string>
     <string name="home_split_apk_warning_title">Bölünən APK aşkarlandı</string>
     <string name="home_split_apk_warning_message">"Bu fayl APK paketidir
 (&lt;b&gt;APKM / APKS / XAPK&lt;/b&gt;).
@@ -376,9 +409,11 @@ APK-nı haradan götürəcəyinizi seçin"</string>
     <string name="home_dialog_unsupported_version_dialog_title">Dəstəklənməyən Versiya</string>
     <string name="home_dialog_unsupported_version_dialog_description">Bu APK tövsiyə olunan tətbiq versiyası deyil. Fəaliyyətdə qalmaq, tətbiqin işləməməsi ilə nəticələnə bilər</string>
     <!-- Label of a footer button beside "Cancel". Keep it short, a longer one moves the buttons onto two rows -->
-    <string name="home_dialog_unsupported_version_dialog_proceed">Yenə də davam edilsin?</string>
+    <string name="home_dialog_unsupported_version_dialog_proceed">Yenə də davam et</string>
     <string name="home_dialog_unsupported_version_compatible_versions">Uyuşan versiyalar:</string>
     <string name="home_dialog_unsupported_version_unsupported_label">Dəstəklənməyən</string>
+    <string name="home_version_copy">Versiyanı kopyala</string>
+    <string name="home_version_copied">Versiya kopyalandı</string>
     <!-- "Build" here refers to a specific compiled version of the app (versionCode) -->
     <string name="home_dialog_unsupported_version_build">Qurulma %s</string>
     <string name="home_dialog_unsupported_version_build_mismatch_description">Bu, eyni versiyanın fərqli quruluşudur. Yamaqlar xüsusi quruluş tələb edir</string>
@@ -387,7 +422,7 @@ APK-nı haradan götürəcəyinizi seçin"</string>
     <string name="home_dialog_expected_package">Gözlənilən paket:</string>
     <string name="home_dialog_selected_package">Seçilən paket:</string>
     <string name="home_outdated_patches_dialog_title">Yamaqlar köhnəlmiş ola bilər</string>
-    <string name="home_outdated_patches_dialog_message">Mobil data işləkdir və yamaq yeniləmələri qapalıdır</string>
+    <string name="home_outdated_patches_dialog_message">Daha yeni yamaqlar mövcuddur, lakin hələ yüklənməyib</string>
     <string name="home_outdated_patches_dialog_warning">Köhnə yamaqlarla yamaqlanma tətbiq pozulmasına səbəb ola bilər</string>
     <string name="home_outdated_patches_dialog_update_and_patch">Yenilənmə &amp; yamaq</string>
     <string name="home_low_disk_space_dialog_title">Az disk yaddaşı</string>
@@ -466,7 +501,8 @@ APK-nı haradan götürəcəyinizi seçin"</string>
     <string name="batch_patch_preparing_next">Növbəti tətbiq hazırlanır...</string>
     <string name="batch_patch_progress_counter">%2$s tətbiqdən %1$s-i yamaqlanır</string>
     <string name="batch_patch_summary">%1$s yamaqlandı, %2$s uğursuz oldu, %3$s ötürüldü</string>
-    <string name="batch_patch_saved_hint">Yamaqlanmış tətbiqlər saxlanılır. Onları indi və ya daha sonra tənzimləmələrdəki yamaqlanmış APK siyahısından quraşdır</string>
+    <string name="batch_patch_saved_hint">Yamaqlanmış APK-lar saxlanıldı. Onları indi və ya daha sonra əsas ekrandan quraşdır</string>
+    <string name="batch_patch_not_kept_hint">Yamaqlanmış APK-lar saxlanılmır. Bu ekranı bağlamazdan əvvəl onları quraşdır və ya ixrac et</string>
     <string name="batch_patch_multiple_sources">Bəzi tətbiqlər birdən çox mənbədən yamaqları birləşdirir ki, bu da toqquşmalara səbəb ola bilər</string>
     <string name="batch_patch_needs_apk">APK mövcud deyil, fayl əlavə et</string>
     <string name="batch_patch_wrong_package">Əlavə olunmuş fayl %s tətbiqinə aiddir</string>
@@ -479,21 +515,28 @@ APK-nı haradan götürəcəyinizi seçin"</string>
     <string name="batch_patch_force_version_done">Yenə də növbəyə qoyuldu, tətbiq pozula bilər</string>
     <string name="batch_patch_accept_signature_done">Yenə də növbəyə qoyuldu, APK təsdiqlənməyib</string>
     <string name="batch_patch_apk_selected">APK seçildi</string>
+    <string name="batch_patch_auto_download_stopped">Avtomatik APK yükləmələri dayandırıldı</string>
+    <string name="batch_patch_auto_download_stop">Yükləmələri dayandır</string>
+    <string name="batch_patch_auto_download_kept">%s üçün yüklənilmiş APK istifadə edilə bilmədi, ona görə də əvvəlki saxlanıldı</string>
+    <string name="batch_patch_auto_skip_unverifiable">Avtomatik yüklənilmir, çünki yüklənilmiş APK tətbiqin imzasına qarşı yoxlanıla bilmir</string>
+    <string name="batch_patch_auto_skip_ignored">Avtomatik yüklənilmir, çünki bu versiya nəzərə alınmır</string>
+    <string name="batch_patch_auto_skip_stock_newer">Avtomatik yüklənilmir, çünki montajlama əsas tətbiqin dəstəklənən versiyasını tələb edir və quraşdırılmış versiya daha yenidir</string>
+    <string name="batch_patch_auto_skip_install_newer">Avtomatik yüklənilmir, çünki bu cihazdakı yamaqlanmış tətbiq daha yenidir və Android onun üzərinə köhnə versiyanı quraşdıra bilmir</string>
     <string name="batch_patch_edit_patches">Yamaqları seç</string>
     <string name="batch_patch_state_no_apk">APK Yoxdur</string>
     <string name="batch_patch_state_no_patches">Yamaq yoxdur</string>
     <string name="batch_patch_state_no_selection">Heç biri seçilməyib</string>
     <string name="batch_patch_no_selection">Mövcud yamaqlardan heç biri seçilməyib</string>
     <string name="batch_patch_policy_install">Bitdikdə quraşdır</string>
-    <string name="batch_patch_policy_install_description">Növbə bitdikdən dərhal sonra hər bir yamaqlanmış tətbiqi quraşdırır. Qapalıdırsa, APK-lar daha sonra üçün saxlanılır</string>
+    <string name="batch_patch_policy_install_description">Növbə bitdikdə hər yamaqlanmış tətbiqi quraşdırır. Bağlandıqda APK-lar bu ekranda qalır</string>
     <string name="batch_patch_policy_mount">Bitdikdə montajla</string>
-    <string name="batch_patch_policy_mount_description">Növbə bitdikdə hər bir yamaqlanmış tətbiqi montaj edir. Qapadılarsa, APK-lar daha sonra üçün saxlanılır</string>
+    <string name="batch_patch_policy_mount_description">Növbə bitdikdə hər yamaqlanmış tətbiqi montajlayır. Bağlandıqda APK-lar bu ekranda qalır</string>
     <string name="batch_patch_policy_install_mount">Bitdikdə quraşdır və ya montajla</string>
-    <string name="batch_patch_policy_install_mount_description">Növbə bitdikdə hər bir yamaqlanmış tətbiqi quraşdırır və ya montajlayır. Qapadılarsa, APK-lar daha sonra üçün saxlanılır</string>
+    <string name="batch_patch_policy_install_mount_description">Növbə bitdikdə hər yamaqlanmış tətbiqi quraşdırır və ya montajlayır. Bağlandıqda APK-lar bu ekranda qalır</string>
     <!-- Label of a footer button beside "Close". Keep it short, a longer one moves the buttons onto two rows -->
     <string name="batch_patch_start">Başlat</string>
     <string name="batch_patch_stop_title">Toplu yamaqlama dayandırılsın?</string>
-    <string name="batch_patch_stop_description">Hal-hazırda yamaqlanan tətbiq və növbədə olan hər şey ləğv ediləcək</string>
+    <string name="batch_patch_stop_description">Cari tətbiq və növbənin qalanı ləğv ediləcək</string>
     <!-- Label of a footer button beside "Done". Keep it short, a longer one moves the buttons onto two rows -->
     <string name="batch_patch_install_all">Hamısını quraşdır</string>
     <string name="batch_patch_install_failed">Quraşdırma uğursuz oldu</string>
@@ -504,7 +547,7 @@ APK-nı haradan götürəcəyinizi seçin"</string>
     <string name="batch_queue_clear_title">Növbəni təmizləsin?</string>
     <string name="batch_queue_clear_description">Bütün tətbiqlər növbədən silinəcək</string>
     <string name="batch_queue_keep_title">Növbəni saxlasın?</string>
-    <string name="batch_queue_keep_description">Növbəyə qoyulmuş tətbiqlər daha sonra başladılmaq üçün əsas ekranda gözlədiləcək</string>
+    <string name="batch_queue_keep_description">Növbə siz onu başladana qədər əsas ekranda gözləyir</string>
     <string name="batch_queue_keep">Saxla</string>
     <string name="shortcut_repatch_short">Yenidən yamaqla</string>
     <string name="shortcut_repatch_long">Köhnəlmiş tətbiqləri yenidən yamaqla</string>
@@ -534,15 +577,15 @@ APK-nı haradan götürəcəyinizi seçin"</string>
     <string name="home_app_info_install_type_root_play_store">Root Play Store quraşdırması</string>
     <string name="home_app_info_install_type_shizuku_play_store">Shizuku, Play Store quraşdırması</string>
     <string name="home_app_info_patch_update_available">Yamaq yenilənməsi var</string>
-    <string name="home_app_info_patch_update_available_description">Yamaqların daha yeni versiyası var. Ən son təkmilləşdirmələr və düzəlişlər üçün tətbiqinizi təkrar yamaqlayın</string>
+    <string name="home_app_info_patch_update_available_description">Bu versiya üçün daha yeni yamaqlar var. Ən son düzəlişləri əldə etmək üçün yenidən yamaqla</string>
     <string name="home_app_info_app_update_available">Tətbiq yeniləməsi var</string>
-    <string name="home_app_info_app_update_available_description">Yamaq mənbələri bu tətbiqin daha yeni versiyasını dəstəkləyir. Həmin versiyaya keçmək üçün onu təkrar yamaqla</string>
+    <string name="home_app_info_app_update_available_description">Yamaq mənbələri bu tətbiqin daha yeni versiyasını dəstəkləyir. Buna keçmək üçün onu təkrar yamaqla</string>
     <string name="home_app_info_newest_supported_version">Ən yeni dəstəklənən</string>
     <string name="home_app_info_version_move">%1$s quraşdırılıb, ən yeni dəstəklənən %2$s</string>
     <string name="home_app_info_version_restore">%1$s quraşdırıldı, %2$s yamaqlandı</string>
     <string name="home_app_info_app_deleted_warning">Tətbiq quraşdırması silindi</string>
-    <string name="home_app_info_app_deleted_description">Bu tətbiq Morphe xarici silindi. Funksionallığı qaytarmaq üçün onu təkrar quraşdır</string>
-    <string name="home_app_info_not_patched_description">Bu tətbiqin yamaqlanmamış versiyası quraşdırılıb. Morphe-də hələ də əvvəlki yamaq qeydi qalır</string>
+    <string name="home_app_info_app_deleted_description">Tətbiq artıq bu cihazda deyil. Geri qaytarmaq üçün yenidən yamaqla</string>
+    <string name="home_app_info_not_patched_description">Morphe-nin yamaqladığı versiya yamaqları olmayan versiya ilə əvəzləndi. Onları geri qaytarmaq üçün yenidən yamaqla</string>
     <string name="home_app_info_mount_replaced_description">Başqa versiya quraşdırılmış tətbiqi əvəzlədi, buna görə də yamaq artıq tətbiq olunmur. Bərpa yamaqlanmış versiyanı geri qaytarır</string>
     <string name="home_app_info_mount_replaced_by_play_store_description">Google Play quraşdırılmış tətbiqi yenilədi, buna görə də yamaq artıq tətbiq olunmur. Bərpa yamaqlanmış versiyanı geri qaytarır. Yamaqlanmış qalması üçün Google Play-də onun avtomatik yenilənməsini qapat</string>
     <string name="app_links_title">Dəstəklənən veb linklər</string>
@@ -551,11 +594,18 @@ APK-nı haradan götürəcəyinizi seçin"</string>
     <string name="app_links_unverified_banner_description">Dəstəklənən veb keçidlər hazırda bu tətbiq əvəzinə brauzerinizdə açılır</string>
     <string name="app_links_enable_auto">Avtomatik olaraq aktivləşdir</string>
     <string name="app_links_enable_auto_in_progress">Linklər aktivləşdirilir…</string>
+    <string name="app_links_disable_all_in_progress">Linkləri bağlayır…</string>
     <string name="app_links_open_settings">Link tənzimləmələrini aç</string>
     <string name="app_links_repair_success">Tətbiq linkləri uğurla aktivləşdirildi</string>
     <string name="app_links_repair_failed">Tətbiq linklərini avtomatik aktivləşdirmək olmadı</string>
+    <string name="app_links_disable_success">Tətbiq linkləri bağlanıb</string>
+    <string name="app_links_disable_failed">Tətbiq linklərini bağlamaq olmadı</string>
+    <string name="app_links_change_failed">Tətbiq linklərini dəyişdirmək olmadı</string>
     <string name="app_links_all_verified">Bütün dəstəklənən keçidlər bu tətbiqdə açılmaq üçün tənzimlənib</string>
     <string name="app_links_fix">Linkləri düzəlt</string>
+    <string name="app_links_allow_shizuku">Shizuku girişinə icazə ver</string>
+    <string name="app_links_shizuku_permission_hint">Morphe-yə bu linkləri sizin üçün açması məqsədilə Shizuku istifadə etməyə icazə ver</string>
+    <string name="app_links_shizuku_not_running_hint">Morphe-nin bu linkləri sizin üçün aktivləşdirməsinə icazə vermək məqsədilə Shizuku-nu başlat</string>
     <string name="configure">Tənzimlə</string>
     <string name="patcher_rename_title">Bu dublikatı quraşdıracaq</string>
     <string name="patcher_rename_description">Yamaqlar bu tətbiqi öz paket adı altında qurdu, bu səbəbdən quraşdırmaq onu yeniləmək əvəzinə &lt;b&gt;%s&lt;/b&gt; ilə birlikdə dublikatını əlavə edir</string>
@@ -576,7 +626,7 @@ APK-nı haradan götürəcəyinizi seçin"</string>
     <string name="root_pre_patch_installer_hint">%1$s %2$s olaraq təyin edildikdə soruşuldu. Yamaq rejimi yamaqlamadan sonra dəyişdirilə bilməz</string>
     <!-- Patcher Screen -->
     <string name="patcher_error_copied">Xəta buferə köçürüldü</string>
-    <string name="patcher_error_log">Xəta jurnalı</string>
+    <string name="patcher_error_log">Xəta qeydi</string>
     <string name="patcher_error_technical">Texniki təfsilatlar</string>
     <string name="patcher_error_dialog_diagnostics">Diaqnostika</string>
     <!-- Titles of the cards the expert log shows in place of the raw start and success log lines -->
@@ -611,8 +661,6 @@ APK-nı haradan götürəcəyinizi seçin"</string>
     <string name="patcher_field_value_stripped">təmizlənmiş</string>
     <!-- Value of "Libraries": every library was left in the patched APK -->
     <string name="patcher_field_value_kept">saxlanıldı</string>
-    <string name="patcher_tab_logs">Yamaqlayıcı qeydləri</string>
-    <string name="patcher_tab_game">Oyunlar</string>
     <string name="patcher_logs_waiting">Qeyd çıxarışı gözlənilir…</string>
     <string name="patcher_logs_lost">Qeyd çıxarışı tətbiq yenidən başladıldıqda saxlanılmır</string>
     <string name="patcher_long_step_warning">Bu keçid bir müddət çəkə bilər. Zəhmət olmasa, gözləyin...</string>
@@ -624,6 +672,9 @@ APK-nı haradan götürəcəyinizi seçin"</string>
     <string name="patcher_failed_title">Vay! Nəsə səhv baş verdi</string>
     <string name="patcher_failed_dialog_title">Yamaqlanma uğursuz oldu</string>
     <string name="patcher_error_details">Xəta təfərrüatları</string>
+    <string name="patcher_report_title">Yamaqlama hesabatı</string>
+    <string name="patcher_report_warnings">Xəbərdarlıqlar</string>
+    <string name="patcher_report_no_warnings">Xəbərdarlıq yoxdur</string>
     <string name="patcher_change_patches">Yamaqları dəyişdir</string>
     <string name="patcher_unknown_error">Bilinməyən xəta baş verdi</string>
     <string name="patcher_split_step_extracting">Ayrılmış APK-lar çıxarılır</string>
@@ -632,7 +683,11 @@ APK-nı haradan götürəcəyinizi seçin"</string>
     <string name="patcher_split_step_finalizing">Birləşdirilmiş APK tamamlanır</string>
     <string name="patcher_conflict_title">Paket ziddiyyəti</string>
     <string name="patcher_conflict_subtitle">Mövcud versiyanı silməlisiniz</string>
+    <string name="patcher_conflict_unremovable_subtitle">Mövcud versiya buradan silinə bilməz</string>
+    <string name="patcher_conflict_permissions_subtitle">Digər tətbiqlər onun elan etdiyi icazələrə malikdir</string>
     <string name="patcher_conflict_hint">Yamaqlanan tətbiq quraşdırılan versiyadan fərqli sertifikat istifadə edir. Quraşdırma ləğvi bütün tətbiq məlumatını siləcək</string>
+    <!-- The patched APK is for another kind of device, such as TV or Wear OS, so it may not start on this one -->
+    <string name="patcher_built_for_other_device">%s üçün qurulub, ona görə də burada başlamaya bilər. Həmin cihazda quraşdırmaq üçün saxla</string>
     <string name="patcher_installed_conflict_title">Silinmə tələb olunur</string>
     <string name="patcher_installed_conflict_body">"Morphe, yamaqlanan tətbiqləri orijinaldan fərqlənən öz sertifikatı ilə imzalayır. Android yamaqlanan tətbiqi quraşdıra bilməsi öncəsi mövcud versiyanı silməyi tələb edir.
 
@@ -642,7 +697,6 @@ Quraşdırma ləğvi bütün tətbiq məlumatını qalıcı siləcək"</string>
     <string name="patcher_install_error_subtitle">Silməyə və təkrar quraşdırmağa çalış</string>
     <string name="patcher_ready_to_mount_subtitle">Montajlamaq üçün aşağıdakı düyməyə toxun</string>
     <string name="patcher_patches_excluded_for_installer">Bu quraşdırma üsulu üçün əlçatan deyil və xaric edilib: %s</string>
-    <string name="patcher_back_to_game_hint">Oyununuza qayıtmaq üçün %1$s kliklə</string>
     <string name="patcher_storage_permission_dialog_title">Saxlanc keçidinə keçmək olmur</string>
     <string name="patcher_incompatible_patcher_title">Yenilənmə tələb olundu</string>
     <string name="patcher_incompatible_patcher_description">&lt;b&gt;%1$s&lt;/b&gt; mənbəsi &lt;b&gt;%2$s&lt;/b&gt; və ya daha yeni yamaqlayıcı tələb edir. Onu istifadə etmək üçün Morphe-ni yenilə</string>
@@ -728,6 +782,8 @@ Quraşdırma ləğvi bütün tətbiq məlumatını qalıcı siləcək"</string>
     <string name="patched_app_save_failed_toast">Yamaqlanan tətbiqi saxlamaq olmadı</string>
     <string name="plugin_activity_dialog_body">Bu qoşmayla davam etmək üçün istifadəçi reaksiyası tələb olunur</string>
     <string name="patcher_process_killed_message">Sistem yamaqlayıcını işini bitirmədən dayandırdı, bu adətən yaddaşı boşaltmaq üçün olur. Digər tətbiqləri bağla və təkrar cəhd et</string>
+    <!-- Shown once Morphe is back after it was closed in the middle of patching, for a reason other than low memory. -->
+    <string name="patcher_interrupted_message">Morphe yamaqlama bitməmişdən əvvəl bağlandı. Yenidən cəhd et</string>
     <!-- "%1$s" is where the setting is, such as "Settings > Patcher > Use embedded VM", built from the names on those screens. -->
     <string name="patcher_process_crashed_message">Yamaqlayıcı bitmədən çökdü. Bu hal təkrarlanarsa, %1$s -i qapat və log qeydi ilə birlikdə problemi bildir</string>
     <!-- Shown when a run fills the heap it was given. "%1$s" is the heap in megabytes. -->
@@ -747,7 +803,11 @@ Quraşdırma ləğvi bütün tətbiq məlumatını qalıcı siləcək"</string>
     <string name="package_name">Paket adı</string>
     <string name="failed_to_mount">Montajlama uğursuzdu: %s</string>
     <string name="failed_to_unmount">Montajı silmək olmadı: %s</string>
-    <!-- Patcher Screen - Mini-games -->
+    <!-- Mini-games -->
+    <string name="mini_games">Mini oyunlar</string>
+    <string name="mini_games_description">Boş vaxtı keçirmək üçün sürətli oyunlar</string>
+    <!-- Short label of the patcher button that opens the mini-games, shared with Cancel and Copy in one row -->
+    <string name="mini_games_short">Oyunlar</string>
     <string name="mini_game_score">Hesab %s</string>
     <string name="mini_game_best">Ən yaxşı %s</string>
     <string name="mini_game_new_record">Yeni rekord!</string>
@@ -756,7 +816,14 @@ Quraşdırma ləğvi bütün tətbiq məlumatını qalıcı siləcək"</string>
     <string name="mini_game_paused">Fasilə edildi</string>
     <string name="mini_game_resume">Davam et</string>
     <string name="mini_game_restart">Yenidən başla</string>
-    <string name="mini_game_change">Başqa bir oyun seç</string>
+    <string name="mini_game_pause">Fasilə ver</string>
+    <string name="mini_game_score_label">Hesab</string>
+    <string name="mini_game_best_label">Ən yaxşı</string>
+    <!-- Counts a game keeps besides its score, shown above the field -->
+    <string name="mini_game_level">Səviyyə</string>
+    <string name="mini_game_lines">Cizgilər</string>
+    <string name="mini_game_lives">Canlar</string>
+    <string name="mini_game_flags">Nişanlar</string>
     <string name="mini_game_2048_picker_subtitle">Birləşdirmək üçün xanaları sürüşdür</string>
     <string name="mini_game_flappy_picker_subtitle">Borular arasından uçmaq üçün toxun</string>
     <string name="mini_game_flappy_tap_to_start">Uçmaq üçün toxun</string>
@@ -825,14 +892,17 @@ Quraşdırma ləğvi bütün tətbiq məlumatını qalıcı siləcək"</string>
     <string name="settings_appearance_translations_info_title">Bəzi dillər üçün tərcümələr əskik və ya nöqsanlı ola bilər.</string>
     <!-- Settings - Appearance Tab - Interface Scale -->
     <string name="settings_appearance_ui_scale">İnterfeys miqyası</string>
-    <!-- Settings - Appearance Tab - Home Screen Section -->
+    <!-- Settings - Appearance Tab - Screens Section -->
     <string name="settings_appearance_home_screen">Əsas ekran</string>
+    <string name="settings_appearance_screens">Ekranlar</string>
     <string name="settings_appearance_greeting_phrases">Salamlaşma ifadələri</string>
     <string name="settings_appearance_greeting_phrases_subtitle">Salamlama mesajını göstərir</string>
     <string name="settings_appearance_repatch_notice">Yenidən yamaqlama bildirişi</string>
-    <string name="settings_appearance_repatch_notice_description">Yamaqlanmış tətbiqlər yenidən yamaqlana bildikdə etiket göstərir</string>
+    <string name="settings_appearance_repatch_notice_description">Yamaqlanmış tətbiqlər yenilənə bildikdə etiket göstərir</string>
     <string name="settings_appearance_more_apps_card">Daha çox tətbiq kartı</string>
     <string name="settings_appearance_more_apps_card_description">Tətbiqlərin altında icma yamaqlarına yönləndirən kart göstərir</string>
+    <string name="settings_appearance_games_button">Oyunlar düyməsi</string>
+    <string name="settings_appearance_games_button_description">Yamaqlama zamanı və nəticədə kiçik oyunlar üçün düymə göstərir</string>
     <string name="settings_appearance_app_card_colors">Kart rəngləri</string>
     <string name="settings_appearance_app_card_colors_default">İlkin</string>
     <string name="settings_appearance_app_card_colors_default_description">Hər tətbiqə və mənbəyə özünəməxsus rəng ver</string>
@@ -886,8 +956,17 @@ Quraşdırma ləğvi bütün tətbiq məlumatını qalıcı siləcək"</string>
     <string name="settings_advanced_updates_prerelease_warning_message">"Morphe-nin ilkin buraxılış versiyaları hələ inkişaf mərhələsindədir və qeyri-sabit ola bilər.
 
 ​Yamaqlar təsirlənmir: yamaq mənbələri siyahısındakı hər bir mənbə üçün ilkin buraxılış yamaqlarını aktivləşdir"</string>
-    <string name="settings_advanced_updates_allow_metered">Mobil data yenilənmələri</string>
-    <string name="settings_advanced_updates_allow_metered_description">Morphe və yamaq yeniləmələrini mobil məlumat üzərindən yükləyir</string>
+    <!-- How far Morphe keeps itself and its patch sources up to date when it opens. A pull to refresh always checks -->
+    <string name="settings_auto_updates">Avtomatik yeniləmələr</string>
+    <string name="settings_auto_updates_description">Morphe açıldıqda yeniləmələrlə bağlı nə edir. Yeniləmək üçün çəkdikdə həmişə yoxlayır</string>
+    <string name="settings_auto_updates_download">Avtomatik yüklə</string>
+    <string name="settings_auto_updates_download_description">Morphe açıldıqda yeniləmələri yoxlayır və yamaq yeniləmələrini istənilən şəbəkədə yükləyir</string>
+    <string name="settings_auto_updates_wifi_only">Yalnız Wi-Fi üzərindən yüklə</string>
+    <string name="settings_auto_updates_wifi_only_description">Mobil məlumatda yalnız mövcud olanları yoxlayır və göstərir</string>
+    <string name="settings_auto_updates_check_only">Yalnız yoxla</string>
+    <string name="settings_auto_updates_check_only_description">Mövcud yeniləmələri göstərir və toxunduqda onları yükləyir</string>
+    <string name="settings_auto_updates_off">Yoxlama</string>
+    <string name="settings_auto_updates_off_description">Yalnız yeniləmək üçün çəkdiyiniz zaman yoxlayır</string>
     <string name="settings_advanced_updates_background_notifications">Fon yenilənmə bildirişləri</string>
     <string name="settings_advanced_updates_background_notifications_description">Fonda yeniləmələri dövri yoxla və əlçatandırsa elan et</string>
     <string name="settings_advanced_updates_background_notifications_description_fcm">Hətta tətbiq bağlandıqda, yeni buraxılışlar üçün təkan bildirişləri</string>
@@ -929,7 +1008,7 @@ Quraşdırma ləğvi bütün tətbiq məlumatını qalıcı siləcək"</string>
     <string name="settings_advanced_expert_mode_dialog_title">Mütəxəssis rejimi aktivləşdirilsin?</string>
     <string name="settings_advanced_expert_mode_dialog_message">Mütəxəssis rejimi yamaqların necə tətbiq olunduğuna daha çox nəzarət verir, lakin mütəxəssis rejimindəki tənzimləmələri səhv qurma tətbiqi funksional pozuntuya sala bilər</string>
     <string name="settings_advanced_strip_unused_libs">Cihaz quruluşu üçün optimallaşdır</string>
-    <string name="settings_advanced_strip_unused_libs_description">İstifadə olunmayan yerli kitabxanaları və APK parçalarını silir</string>
+    <string name="settings_advanced_strip_unused_libs_description">İstifadə olunmamış yerli kitabxanaları və APK bölümlərini yamaqlanmış tətbiqlərdən və saxlanılan orijinallardan silir</string>
     <!-- Settings - Advanced Tab - GitHub PAT Settings -->
     <string name="settings_advanced_github_pat_summary">Pull request mənbələrini və şəxsi depoları kiliddən açır</string>
     <string name="settings_advanced_github_pat_description">Pull request mənbələri, şəxsi depolar və daha yüksək GitHub sürət limiti üçün</string>
@@ -1042,10 +1121,15 @@ morphe_header_custom_light.png morphe_header_custom_dark.png
     <string name="installer_mount_warning_install">Yamaq rejimi root montajlama olaraq təyin edilib. Saxlanılan bu tətbiq montajlama istifadə edilərək quraşdırılmayıb</string>
     <string name="mount_version_mismatch_message">Əsas tətbiq versiyası (%2$s) yamaqlanan tətbiq versiyasına (%1$s) uyğun deyil. Uyuşan əsas versiyanı montajla, sonra təkrar sına</string>
     <string name="mount_stock_restore_failed_message">Android saxlanılan orijinal APK-nı qəbul etmədi. Uyğun əsas versiyanı quraşdır, sonra təkrar montaj etməyə çalış</string>
+    <string name="mount_stock_mismatch_message">Quraşdırılmış tətbiq orijinal deyil. Orijinal APK-nı seçin və ya əsas versiyanı yenidən quraşdırın, sonra təkrar montajlamağa çalışın</string>
     <string name="installer_status_shizuku_unsupported">Quraşdırılan Shizuku versiyası dəstəklənmir</string>
     <string name="installer_action_open_shizuku">Shizuku-nu Aç</string>
     <string name="installer_hint_generic">Quraşdırma uğursuz oldu. Təkrar sına yaxud fərqli quraşdırıcıya keç</string>
     <string name="installer_hint_conflict">Başqa tətbiq bu paket adıyla artıq quraşdırılıb. Davam etməzdən əvvəl onu sil</string>
+    <string name="installer_hint_conflict_system">Bu paket adı ilə sistem tətbiqi quraşdırılıb və sistem tətbiqləri silinə bilmir. Onu öz paket adı ilə yamaqla və ya root ilə montajla</string>
+    <string name="installer_hint_conflict_elsewhere">Bu tətbiqin fərqli imzalanmış nüsxəsi iş profili və ya şəxsi məkan kimi başqa profildə quraşdırılıb. Bu həm də məlumatları saxlanılmaqla silinmiş nüsxə ola bilər. Davam etmək üçün həmin nüsxəni sil</string>
+    <string name="installer_hint_conflict_permissions">Bu tətbiqlər bu tətbiq ilə icazələri paylaşır və fərqli imzalanıb: %s. Onları sil və ya bu tətbiqi öz paket adı ilə yamaqla</string>
+    <string name="installer_hint_conflict_permissions_unremovable">Bu tətbiqlər bu tətbiq ilə icazələri paylaşır və fərqli imzalanıb: %s. Bəziləri buradan silinə bilmir, ona görə də bu tətbiqi öz paket adı ilə yamaqla</string>
     <string name="installer_confirm_notification_title">Quraşdırmanı təsdiqlə</string>
     <string name="installer_confirm_notification_text">Yamaqlanmış tətbiqin quraşdırılmasını tamamlamaq üçün toxun</string>
     <string name="installer_external_launched">%s açılır…</string>
@@ -1150,6 +1234,26 @@ Təfərrüatlar: %2$s"</string>
     <string name="settings_system_hide_password_field">Parolu gizlət</string>
     <string name="settings_system_morphe_settings">Morphe tənzimləmələri</string>
     <string name="settings_system_import_manager_settings_description">Morphe tənzimləmələrinizi nüsxələyir və bərpa edir</string>
+    <string name="settings_system_export_manager_settings_title">Morphe tənzimləmələrin köçür</string>
+    <string name="settings_system_export_manager_settings_description">Seçdiyiniz tənzimləmələri faylda saxlayır</string>
+    <string name="settings_system_import_manager_settings_file_description">Tənzimləmələri nüsxə faylından bərpa edir</string>
+    <string name="settings_system_auto_backup">Avtomatik nüsxələmə</string>
+    <string name="settings_system_auto_backup_switch">Avtomatik olaraq nüsxələ</string>
+    <string name="settings_system_auto_backup_now">İndi nüsxələ</string>
+    <string name="settings_system_auto_backup_saved">Nüsxələmə saxlanıldı</string>
+    <string name="settings_system_auto_backup_interval_description">Morphe növbəti nüsxəni yaratmazdan əvvəl ən azı bu qədər gözləyir</string>
+    <string name="settings_system_auto_backup_description">Morphe tənzimləmələrinizi seçdiyiniz qovluğda saxlayır</string>
+    <string name="settings_system_auto_backup_last">Son nüsxələmə: %s</string>
+    <string name="settings_system_auto_backup_folder">Qovluq</string>
+    <string name="settings_system_auto_backup_folder_name">Morphe nüsxələri</string>
+    <string name="settings_system_auto_backup_folder_failed">Bu qovluğu istifadə etmək olmadı: %s</string>
+    <string name="settings_system_auto_backup_interval">Nüsxələmə tezliyi</string>
+    <string name="settings_system_auto_backup_signing_key">İmzalama açarını daxil et</string>
+    <string name="settings_system_auto_backup_signing_key_description">Yamaqlanmış tətbiqləri imzalayan açarı tənzimləmələrin yanında saxlayır</string>
+    <string name="settings_system_auto_backup_signing_key_warning_title">İmza açarını nüsxələsin?</string>
+    <string name="settings_system_auto_backup_signing_key_warning_message">Bu faylı əldə edən istənilən biri yamaqlanmış tətbiqlərinizin üzərinə quraşdırılan yeniləmələri imzalaya bilər. Qovluğu gizli saxlayın və onu yalnız öz cihazlarınızla paylaşın</string>
+    <string name="settings_system_auto_backup_footer">Nəyisə dəyişdirdikdən sonra Morphe-dən çıxdığınız zaman nüsxə saxlanılır. Ən yeni %s ədədi saxlanılır</string>
+    <string name="settings_system_auto_backup_failed">Sonuncu nüsxə saxlanıla bilmədi. Qovluğu təkrar seçin</string>
     <string name="settings_system_import_manager_settings_fail">Morphe tənzimləmələrin idxal etmək olmadı: %s</string>
     <string name="settings_system_import_manager_settings_success">Morphe tənzimləmələri idxal edildi</string>
     <string name="settings_system_import_manager_settings_mode_title">Morphe tənzimləmələrin idxal et</string>
@@ -1172,7 +1276,7 @@ Təfərrüatlar: %2$s"</string>
     <string name="settings_system_apks_delete_all_confirm">Bu, burada görünən saxlanılmış APK fayllarını həmişəlik siləcək</string>
     <string name="settings_system_apks_delete_selected_title">Seçilmiş APK-lar silinsin?</string>
     <string name="settings_system_apks_delete_selected_confirm">Bu, seçilmiş APK fayllarını həmişəlik siləcək</string>
-    <string name="settings_system_apks_deleted_all">APK-lar uğurla silindi</string>
+    <string name="settings_system_apks_deleted_all">APK-lar silindi</string>
     <string name="settings_system_apks_delete_failed">Bəzi APK faylları silinə bilmədi</string>
     <string name="settings_system_apks_export_zip_success">Seçilmiş APK-lar köçürüldü</string>
     <string name="settings_system_apks_export_zip_failed">Seçilmiş APK-ları köçürmək olmadı</string>
@@ -1195,8 +1299,8 @@ Təfərrüatlar: %2$s"</string>
     <string name="settings_system_storage_temporary_title">Müvəqqəti fayllar</string>
     <string name="settings_system_storage_temporary_description">Yamaqlama müddətində yaradılan işçi faylları</string>
     <string name="settings_system_storage_clear_all">Bütün keşləri təmizlə</string>
-    <string name="settings_system_storage_clear_all_description">Geri qazanıla bilən bütün keş sahəsini bir dəfəyə boşaldır</string>
-    <string name="settings_system_storage_clear_all_confirm">Bu, keşlənmiş şəbəkə cavablarını, mərhələli quraşdırıcı nüsxələrini və müvəqqəti faylları təmizləyir. Orijinal və yamaqlanmış APK-lar saxlanılır</string>
+    <string name="settings_system_storage_clear_all_description">Yuxarıda sadalanan hər keş</string>
+    <string name="settings_system_storage_clear_all_confirm">Yuxarıdakı hər bir keş təmizlənəcək. Orijinal və yamaqlanmış APK-lar saxlanılır</string>
     <string name="settings_system_storage_cleared">%s boşaldıldı</string>
     <string name="settings_system_storage_patch_running_warning">Yamaq icra olunur və bu faylları istifadə edir. İndi onları silmək onun uğursuzluğuna səbəb olur</string>
     <string name="settings_system_storage_clear_anyway">Yenə də təmizlə</string>
@@ -1204,14 +1308,14 @@ Təfərrüatlar: %2$s"</string>
     <string name="settings_system_storage_open_app_info_title">Android tətbiq saxlama yerini aç</string>
     <string name="settings_system_storage_open_app_info_description">Bütün Morphe məlumatlarını sistem tənzimləmələri vasitəsilə idarə et və ya təmizlə</string>
     <string name="settings_system_save_original_apks_title">Orijinal APK-ları saxla</string>
-    <string name="settings_system_save_original_apks_description">Fayl təkrar seçilmədən yenidən yamaqlamaq üçün istifadə oluna bilsin deyə yamaq öncəsi APK-nı saxla</string>
+    <string name="settings_system_save_original_apks_description">Faylı təkrar seçmədən, yenidən yamaqlamada orijinal APK-nı yenidən istifadə et</string>
     <string name="settings_system_save_patched_apks_title">Yamaqlanmış APK-ları saxla</string>
-    <string name="settings_system_save_patched_apks_description">İdarəedicidən daha sonra ixrac etmək və ya yenidən quraşdırmaq üçün yamaqlanmış APK-nın nüsxəsini saxla</string>
+    <string name="settings_system_save_patched_apks_description">Daha sonra ixrac etmək və ya yenidən quraşdırmaq üçün nüsxə saxla</string>
     <!-- Settings - System Tab - Storage Management - Patched APKs Management -->
     <string name="settings_system_patched_apks_title">Yamaqlanan APK-lar</string>
     <string name="settings_system_patched_apks_empty">Hələ saxlanılan yamaqlanmış APK-lar yoxdur</string>
     <string name="settings_system_patched_apks_delete_title">Yamaqlanan APK silinsin?</string>
-    <string name="settings_system_patched_apks_deleted">Yamaqlanan APK uğurla silindi</string>
+    <string name="settings_system_patched_apks_deleted">Yamaqlanmış APK silindi</string>
     <string name="settings_system_patched_apks_delete_all_title">Bütün yamaqlanmış APK-lar silinsin?</string>
     <!-- Settings - System Tab - Storage Management - Original APKs Management -->
     <string name="settings_system_original_apks_title">Əsil APK-lar</string>
@@ -1249,6 +1353,7 @@ Təfərrüatlar: %2$s"</string>
     <string name="selection_set_deleted">%s silindi</string>
     <string name="selection_set_renamed">Adını %s kimi adlandırdı</string>
     <string name="selection_set_rename_title">Adını yenidən təyin et</string>
+    <string name="selection_set_rename_description">Başqa təyinatın adını götürmək həmin təyinatı əvəzləyir</string>
     <string name="selection_set_delete_title">Təyinetməni silsin?</string>
     <string name="selection_set_delete_message">Bu, %s təyinetməsini həmişəlik silir</string>
     <string name="copy_selection_empty">Köçürmək üçün başqa saxlanılmış seçim yoxdur</string>
@@ -1266,6 +1371,8 @@ Təfərrüatlar: %2$s"</string>
     <string name="settings_system_apk_download_helper_installed_by_unknown">Bilinməyən quraşdırıcı</string>
     <string name="settings_system_apk_download_helper_open_directly">Köməkçini dərhal aç</string>
     <string name="settings_system_apk_download_helper_open_directly_description">Yükləmə təlimatlarını ötürür və etibarlı köməkçini açır</string>
+    <string name="settings_system_apk_download_helper_auto_batch">APK-ları avtomatik olaraq toplu şəkildə yüklə</string>
+    <string name="settings_system_apk_download_helper_auto_batch_description">Növbədəki hər bir tətbiqi, yamaqların dəstəklədiyi ən yeni versiya üçün yoxlayır; əgər versiya çatışmırsa və ya köhnəlibsə, onu ilk etibarlı köməkçi vasitəsilə yükləyir</string>
     <!-- File Picker -->
     <string name="file_picker_no_files">Burada fayl yoxdur</string>
     <string name="file_picker_read_error">Bu kataloqu oxumaq olmur</string>
@@ -1276,22 +1383,42 @@ Təfərrüatlar: %2$s"</string>
     <string name="file_picker_storages">Saxlanclar</string>
     <string name="file_saver_downloads_failed">Yükləmələrdə fayl yaradıla bilmədi</string>
     <string name="file_saver_saving_to_downloads">Bu cihazın saxlama ekranı yoxdur, ona görə də fayl %1$s olaraq Yükləmələrə göndərilir</string>
-    <string name="file_picker_sort_name_asc">Ad (A–Z)</string>
-    <string name="file_picker_sort_name_desc">Ad (Z–A)</string>
     <string name="file_picker_sort_size_desc">Həcm (əvvəlcə ən çox)</string>
     <string name="file_picker_sort_size_asc">Həcm (əvvəlcə ən az)</string>
     <string name="file_picker_sort_date_desc">Tarix (öncə ən yeni)</string>
     <string name="file_picker_sort_date_asc">Tarix (öncə ən köhnə)</string>
     <string name="file_picker_show_hidden_files">Gizli faylları göstər</string>
+    <string name="file_picker_new_folder">Yeni qovluq</string>
+    <string name="file_picker_folder_name">Qovluq adı</string>
+    <string name="file_picker_new_folder_description">%1$s də yaradıldı və dərhal açıldı</string>
+    <string name="file_picker_folder_name_taken">Bu adla element artıq buradadır</string>
+    <string name="file_picker_folder_name_invalid">Qovluq adı ehtiva edə bilməz: \" * / : &lt; &gt; ? \\ |</string>
+    <string name="file_picker_new_folder_failed">Qovluğu yarada bilmədi</string>
     <!-- Settings - System Tab - About Section -->
     <string name="settings_system_about">Haqqında</string>
-    <string name="settings_system_manager_description">İcma əlaqələri və töhfələri ilə idarə olunan məşhur Android tətbiqlərinin müasir, rəvan yamaqlanması üçün açıq mənbəli layihə</string>
-    <string name="credits">Heyət</string>
-    <string name="credits_description">Morphe-nin arxasında duran insanlar</string>
     <string name="settings_about_section_project">Layihə</string>
     <string name="settings_about_section_help">Kömək</string>
-    <string name="credits_current_development">Hazırkı inkişaf</string>
     <string name="credits_prior_development">Əvvəlki inkişaf</string>
+    <!-- Names which part of Morphe the About dialog is about, under the name "Morphe". The patched apps say "Patches" in the same place -->
+    <string name="about_component">İdarəedici</string>
+    <string name="about_update_available">Yeniləmə var: %s</string>
+    <string name="about_up_to_date">Yenilənib</string>
+    <string name="about_links">Rəsmi bağlantılar</string>
+    <string name="about_link_donate">İanə et</string>
+    <string name="about_link_website">Veb-sayt</string>
+    <string name="about_link_translations">Tərcümələr</string>
+    <string name="contributors">Töhfəçilər</string>
+    <!-- Periods the contributors are listed for, picked from a menu in the header -->
+    <string name="contributors_all_time">Bütün vaxt</string>
+    <string name="contributors_6_months">6 ay</string>
+    <string name="contributors_3_months">3 ay</string>
+    <!-- People who donate to Morphe -->
+    <string name="supporters">Dəstəkçilər</string>
+    <string name="supporters_description">Open Collective-də Dəstəkçilər</string>
+    <string name="supporters_become">Dəstəkçi ol</string>
+    <!-- Row under a list of people, leading to the rest of them. %s is how many more there are -->
+    <string name="people_more">Və daha %s</string>
+    <string name="people_unavailable">Siyahını yükləmək olmadı</string>
     <string name="opensource_licenses">Açıq mənbə lisenziyaları</string>
     <string name="opensource_licenses_description">Morphe-nin əsaslandığı kitabxanalar</string>
     <string name="opensource_licenses_search">Kitabxanaları və lisenziyaları axtar</string>
@@ -1326,6 +1453,7 @@ Təfərrüatlar: %2$s"</string>
     <string name="settings_section_about_summary">Morphe haqqında daha çoxunu və köməyi əldə et</string>
     <string name="settings_section_local_files">Fayllar</string>
     <string name="settings_section_backup">Nüsxələmə</string>
+    <string name="settings_section_import_export">İdxal və ixrac et</string>
     <string name="settings_search">Tənzimləmələri axtar</string>
     <string name="yes">Bəli</string>
     <string name="no">Xeyr</string>
@@ -1344,6 +1472,7 @@ Təfərrüatlar: %2$s"</string>
     <string name="retry">Təkrar sına</string>
     <string name="refresh">Təzələ</string>
     <string name="add">Əlavə et</string>
+    <string name="create">Yarat</string>
     <string name="close">Qapa</string>
     <string name="back">Geri</string>
     <string name="next">Növbəti</string>
@@ -1357,8 +1486,10 @@ Təfərrüatlar: %2$s"</string>
     <string name="exclude">İstisna et</string>
     <string name="excluded">İstisna edildi</string>
     <string name="include">Daxil et</string>
-    <string name="disable">Qapadın</string>
+    <string name="disable">Bağla</string>
     <string name="enable">Aktivləşdir</string>
+    <string name="enable_all">Hamısını aktivləşdir</string>
+    <string name="disable_all">Hamısını qapa</string>
     <string name="trust">Etibar et</string>
     <string name="loading">Yüklənilir…</string>
     <string name="creating">Yaradılır…</string>
@@ -1407,6 +1538,7 @@ Təfərrüatlar: %2$s"</string>
     <string name="author">Müəllif</string>
     <!-- A file a patch source is added from, as a field label -->
     <string name="file">Fayl</string>
+    <!-- Chip marking an install as a copy of an app kept alongside it, a noun rather than an action -->
     <string name="clone">Klon</string>
     <!-- Button that starts patching the selected app. A verb, as in "patch this app" -->
     <string name="patch">Yamaqla</string>
@@ -1428,7 +1560,7 @@ Təfərrüatlar: %2$s"</string>
     <string name="save">Saxla</string>
     <string name="saved">Saxlanıldı</string>
     <string name="update">Yenilə</string>
-    <string name="allow">İcazə verin</string>
+    <string name="allow">İcazə ver</string>
     <string name="hide">Gizlət</string>
     <string name="hidden">Gizlədildi</string>
     <string name="unhide">Göstər</string>
@@ -1476,6 +1608,7 @@ Təfərrüatlar: %2$s"</string>
     <string name="changelog_show_all">Hamısını göstər (%s)</string>
     <string name="changelog_show_less">Daha az göstər</string>
     <string name="no_network_toast">İnternet bağlantısı əlçatan deyil</string>
+    <string name="download_waiting_for_network">Şəbəkə gözlənilir</string>
     <string name="update_available">Yenilənmə mövcuddur</string>
     <string name="ready_to_install_update">Yenilənmə quraşdırılmağa hazırdır</string>
     <string name="update_completed">Yenilənmə quraşdırıldı</string>

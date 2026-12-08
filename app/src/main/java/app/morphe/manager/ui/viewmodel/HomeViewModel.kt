@@ -5,271 +5,117 @@
 
 package app.morphe.manager.ui.viewmodel
 
-import android.annotation.SuppressLint
 import android.app.Application
 import android.content.*
 import android.net.Uri
 import android.os.Build
-import android.provider.OpenableColumns
 import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.morphe.manager.R
-import app.morphe.manager.data.platform.Filesystem
 import app.morphe.manager.data.platform.NetworkInfo
 import app.morphe.manager.data.room.apps.installed.InstallType
 import app.morphe.manager.data.room.apps.installed.InstalledApp
-import app.morphe.manager.domain.apk.*
 import app.morphe.manager.domain.batch.BatchPatchCoordinator
 import app.morphe.manager.domain.batch.BatchRunState
+import app.morphe.manager.domain.batch.BatchTarget
 import app.morphe.manager.domain.batch.SavedBatchQueue
 import app.morphe.manager.domain.bundles.*
-import app.morphe.manager.domain.installer.InstallerManager
-import app.morphe.manager.domain.installer.RootInstaller
-import app.morphe.manager.domain.installer.UninstallCancelledException
+import app.morphe.manager.domain.installer.BatchUninstaller
 import app.morphe.manager.domain.manager.*
 import app.morphe.manager.domain.repository.*
-import app.morphe.manager.domain.repository.PatchBundleRepository.LocalFileCheck
 import app.morphe.manager.patcher.patch.*
-import app.morphe.manager.patcher.runtime.PatcherProcesses
 import app.morphe.manager.ui.model.*
 import app.morphe.manager.ui.screen.shared.UserMessages
 import app.morphe.manager.util.*
-import app.morphe.patcher.patch.AppTarget
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import java.io.FileNotFoundException
-import java.io.InputStream
-import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import org.koin.core.component.KoinComponent
-import org.koin.core.component.inject
-
-/** How long an added source is waited on before its app list is no longer opened for it. */
-private val NEW_SOURCE_LOAD_TIMEOUT = 10.minutes
+import org.koin.core.component.get
+import org.koin.core.parameter.parametersOf
 
 /** Bundle update status for snackbar display. */
 enum class BundleUpdateStatus {
     Updating, // Update in progress
     Success,  // Update completed successfully
-    Warning,  // Patches may be outdated (on metered network, updates disabled)
-    Error     // Error occurred (including no internet)
+    Offline,  // Could not run without internet
+    Error     // Error occurred
 }
+
+/** What the patches dialog of an app lists: each source's patches for it, and the name the source goes by. */
+class AppPatchesPreview(
+    val patchesByBundle: Map<Int, List<PatchInfo>>,
+    val bundleNames: Map<Int, String>,
+    /**
+     * The package the app opens as on the device, patched or not, or null when it is not there or
+     * has nothing to open. Lets the user see what the app already does before patching it.
+     */
+    val launchPackage: String?
+)
 
 /**
  * The home screen: its app list, the sources and their updates, and the patch flow its apps are
  * patched through, see [PatchFlow].
  */
 class HomeViewModel(
-    private val app: Application,
+    app: Application,
     private val messages: UserMessages,
     val patchBundleRepository: PatchBundleRepository,
     private val installedAppRepository: InstalledAppRepository,
-    originalApkRepository: OriginalApkRepository,
-    patchSelectionRepository: PatchSelectionRepository,
-    private val sourceMuteRepository: SourceMuteRepository,
-    optionsRepository: PatchOptionsRepository,
     private val managerUpdateRepository: ManagerUpdateRepository,
-    networkInfo: NetworkInfo,
     val prefs: PreferencesManager,
     private val pm: PM,
-    private val rootInstaller: RootInstaller,
-    private val installerManager: InstallerManager,
-    filesystem: Filesystem,
-    homeAppButtonPrefs: HomeAppButtonPreferences,
-    appDataResolver: AppDataResolver,
     private val batchPatchCoordinator: BatchPatchCoordinator,
-    downloadUrlResolver: DownloadUrlResolver,
     versionCatalog: AppVersionCatalog,
-    private val localApkSources: LocalApkSources,
-    /** Picker behind the copy-from-another-bundle action of the expert-mode dialog. */
-    expertModePanel: SelectionPanelController
+    private val batchUninstaller: BatchUninstaller,
+    networkInfo: NetworkInfo
 ) : ViewModel(), KoinComponent {
-    // Past the parameters viewModelOf takes
-    private val patcherProcesses: PatcherProcesses by inject()
-    private val patchOptionsPrefs: PatchOptionsPreferencesManager by inject()
 
     /** The app list on the home screen. */
-    val apps = HomeApps(
-        scope = viewModelScope,
-        app = app,
-        patchBundleRepository = patchBundleRepository,
-        installedAppRepository = installedAppRepository,
-        originalApkRepository = originalApkRepository,
-        sourceMuteRepository = sourceMuteRepository,
-        prefs = prefs,
-        pm = pm,
-        filesystem = filesystem,
-        homeAppButtonPrefs = homeAppButtonPrefs,
-        appDataResolver = appDataResolver,
-        versionCatalog = versionCatalog,
-        localApkSources = localApkSources,
-        rootInstaller = rootInstaller
-    )
+    val apps: HomeApps = get { parametersOf(viewModelScope) }
 
-    val availablePatches = patchBundleRepository.bundleInfoFlow.map { it.values.sumOf { bundle -> bundle.patches.size } }
+    /** The patch sources: adding, importing and changing them, and the dialogs that go with it. */
+    val sources: HomeSources = get { parametersOf(viewModelScope, apps) }
+
+    /** The sources as their page lists them, with what their cards show. */
+    val sourceList: HomeSourceList = get { parametersOf(viewModelScope) }
+
+    private val availablePatches = patchBundleRepository.availablePatchCount
     val bundleUpdateProgress = patchBundleRepository.bundleUpdateProgress
+
+    /** Whether a source download is held up by the device being offline. */
+    val bundleDownloadWaiting: StateFlow<Boolean> = networkInfo
+        .offlineWhile(bundleUpdateProgress.map { it?.phase == PatchBundleRepository.BundleUpdatePhase.Downloading })
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     private val contentResolver: ContentResolver = app.contentResolver
 
     /** Android 11 kills the app process after granting the "install apps" permission. */
-    val android11BugActive get() = Build.VERSION.SDK_INT == Build.VERSION_CODES.R && !pm.canInstallPackages()
+    private val android11BugActive get() = Build.VERSION.SDK_INT == Build.VERSION_CODES.R && !pm.canInstallPackages()
 
     var updatedManagerVersion: String? by mutableStateOf(null)
         private set
 
     // Dialog visibility states
     var showAndroid11Dialog by mutableStateOf(false)
-    var bundleToRename by mutableStateOf<PatchBundleSource?>(null)
-    var showRenameBundleDialog by mutableStateOf(false)
-
-    /** Sources added with their apps to be chosen, whose app lists open one after another. */
-    private var sourceAppsQueue by mutableStateOf<List<Int>>(emptyList())
-
-    /** Source whose app list is open, the first of [sourceAppsQueue]. */
-    val sourceAppsDialogUid: Int? get() = sourceAppsQueue.firstOrNull()
-
-    /** Closes the open app list, which brings up the next queued one. */
-    fun dismissSourceApps() {
-        sourceAppsQueue = sourceAppsQueue.drop(1)
-    }
-
-    // Deep link: pending source to add via confirmation dialog
-    var deepLinkPendingSource by mutableStateOf<MainViewModel.DeepLinkSource?>(null)
-        private set
 
     /**
-     * A .mpp file opened from a file manager, with its manifest and what importing it would do,
-     * both null while they are read.
+     * Opens a file another app handed over. Messengers rename what they pass on, so a patch source is
+     * told by its contents; anything else shared goes on as an APK, and anything else opened is refused.
      */
-    data class PendingMpp(val uri: Uri, val fileName: String?, val manifest: MppManifest?, val check: LocalFileCheck?)
-
-    // .mpp file opened from file manager: pending confirmation dialog
-    var pendingMpp by mutableStateOf<PendingMpp?>(null)
-        private set
-
-    fun setPendingMpp(uri: Uri) {
-        dismissOpenDialogs()
-        val pending = PendingMpp(uri, uri.displayName(contentResolver), manifest = null, check = null)
-        pendingMpp = pending
+    fun openIncomingFile(uri: Uri, shared: Boolean) {
         viewModelScope.launch {
-            val (manifest, check) = inspectLocalFile(uri)
-            // A file opened in the meantime, or a dismissed prompt, is not described by this one
-            if (pendingMpp == pending) pendingMpp = pending.copy(manifest = manifest, check = check)
-        }
-    }
-
-    /** Imports the opened file the way the add source panel would, updating the source it is a version of. */
-    fun confirmMppImport(options: NewSourceOptions) {
-        val pending = pendingMpp ?: return
-        pendingMpp = null
-        importOf(pending.uri, pending.check)?.let { importLocalSources(listOf(it), options) }
-    }
-
-    fun dismissMppImport() {
-        pendingMpp = null
-    }
-
-    /**
-     * A file picked in the add source panel, with the bundle name its manifest declares and what
-     * importing it would do, both null while they are read.
-     */
-    data class PickedBundle(val uri: Uri, val name: String, val bundleName: String?, val check: LocalFileCheck?) {
-        /** Whether importing it adds a source or updates one, see [importOf]. */
-        val adds: Boolean get() = check is LocalFileCheck.New || check is LocalFileCheck.Update
-    }
-
-    /** Files picked in the add source panel, kept here so they outlive the picker's round trip. */
-    private var pickedBundles by mutableStateOf<List<PickedBundle>>(emptyList())
-
-    /**
-     * [pickedBundles] as they would import together: a file landing on the same source as an
-     * earlier one adds nothing of its own. Two versions of one new bundle would each add a source,
-     * so they are told apart by the bundle name, and the first picked is the one kept.
-     */
-    val pickedBundleImports: List<PickedBundle>
-        get() {
-            val targets = mutableSetOf<String>()
-            return pickedBundles.map { picked ->
-                val target = when (val check = picked.check) {
-                    is LocalFileCheck.New -> picked.bundleName?.lowercase(Locale.US) ?: "uid:${check.uid}"
-                    is LocalFileCheck.Update -> "uid:${check.uid}"
-                    else -> null
+            when {
+                withContext(Dispatchers.IO) { uri.isPatchBundle(contentResolver) } -> {
+                    dismissOpenDialogs()
+                    sources.openMpp(uri)
                 }
-                if (target != null && !targets.add(target)) picked.copy(check = LocalFileCheck.Duplicate) else picked
-            }
-        }
-
-    /** Adds files to the add source panel and reads what importing each would do. */
-    fun pickBundles(uris: List<Uri>) {
-        val fresh = uris.distinct().filter { uri -> pickedBundles.none { it.uri == uri } }.map { uri ->
-            val name = uri.displayName(contentResolver) ?: uri.toString()
-            val isBundle = name.endsWith(".mpp", ignoreCase = true)
-            PickedBundle(uri, name, bundleName = null, check = if (isBundle) null else LocalFileCheck.NotBundle)
-        }
-        pickedBundles = pickedBundles + fresh
-        fresh.filter { it.check == null }.forEach { picked ->
-            viewModelScope.launch {
-                val (manifest, check) = inspectLocalFile(picked.uri)
-                pickedBundles = pickedBundles.map {
-                    if (it.uri == picked.uri) it.copy(bundleName = manifest?.name, check = check) else it
-                }
+                shared -> handleExternalApkUri(uri)
+                else -> messages.show(R.string.incoming_file_not_patch_source)
             }
         }
     }
-
-    /** The manifest of [uri] and what importing it would do, a file that cannot be read being no bundle. */
-    private suspend fun inspectLocalFile(uri: Uri): Pair<MppManifest?, LocalFileCheck> {
-        val manifest = withContext(Dispatchers.IO) { uri.readMppManifest(contentResolver) }
-        val check = runCatching {
-            patchBundleRepository.checkLocal(manifest?.name) { openLocalFile(uri) }
-        }.getOrElse { LocalFileCheck.NotBundle }
-        return manifest to check
-    }
-
-    /** Opens [uri] for reading, closed by whoever reads it. */
-    @SuppressLint("Recycle")
-    private fun openLocalFile(uri: Uri): InputStream =
-        contentResolver.openInputStream(uri) ?: throw FileNotFoundException("Unable to open $uri")
-
-    /**
-     * The import [check] calls for, as [importLocalSources] takes it: a new bundle as a source of its
-     * own, another version of a local source into it. Null for a file that adds nothing.
-     */
-    private fun importOf(uri: Uri, check: LocalFileCheck?): Pair<Uri, Int?>? = when (check) {
-        is LocalFileCheck.New -> uri to null
-        is LocalFileCheck.Update -> uri to check.uid
-        else -> null
-    }
-
-    fun unpickBundle(uri: Uri) {
-        pickedBundles = pickedBundles.filterNot { it.uri == uri }
-    }
-
-    fun clearPickedBundles() {
-        pickedBundles = emptyList()
-    }
-
-    /**
-     * Adds a remote source for each of [urls] and imports the picked files, a new bundle as a source
-     * of its own and another version of a local source into it, as its update action would. Files
-     * already added are left out. Each new source starts with [options], see [onSourcesAdded].
-     */
-    fun addSources(urls: List<String>, options: NewSourceOptions) = viewModelScope.launch {
-        val imports = pickedBundleImports.mapNotNull { importOf(it.uri, it.check) }
-        pickedBundles = emptyList()
-        val added = withContext(NonCancellable) {
-            val remote = if (urls.isEmpty()) emptyList() else {
-                patchBundleRepository.createRemotes(urls, usePrerelease = options.usePrerelease)
-            }
-            remote + importLocalFiles(imports)
-        }
-        onSourcesAdded(added, options)
-    }
-
-    /** Local source waiting for a replacement file, so the picker result knows what it updates. */
-    var localBundleUpdateUid by mutableStateOf<Int?>(null)
 
     // Bundle update snackbar state
     var showBundleUpdateSnackbar by mutableStateOf(false)
@@ -279,11 +125,6 @@ class HomeViewModel(
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
-    // Latches when an update cycle was skipped due to metered network; cleared on the next
-    // successful/no-change update. Independent of the transient bundle update alert so the
-    // user still sees a persistent alert after the transient one fades
-    var updatesSkippedDueToMetered by mutableStateOf(false)
-
     // Loading state for installed apps
     var installedAppsLoading by mutableStateOf(true)
 
@@ -292,43 +133,21 @@ class HomeViewModel(
         versionCatalog.compatibleVersions
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
-    val recommendedVersionsFlow: StateFlow<Map<String, AppTarget>> =
-        versionCatalog.recommendedVersions
-            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
-
     // Convenience accessor - reads the current value synchronously for non-reactive call sites
     val compatibleVersions: Map<String, List<BundledAppTarget>> get() = compatibleVersionsFlow.value
 
-    /** Sets up a patching run for one app, and the dialogs it goes through. */
-    val patchFlow = PatchFlow(
-        scope = viewModelScope,
-        app = app,
-        messages = messages,
-        patchBundleRepository = patchBundleRepository,
-        originalApkRepository = originalApkRepository,
-        patchSelectionRepository = patchSelectionRepository,
-        sourceMuteRepository = sourceMuteRepository,
-        optionsRepository = optionsRepository,
-        patchOptionsPrefs = patchOptionsPrefs,
-        networkInfo = networkInfo,
-        prefs = prefs,
-        pm = pm,
-        rootInstaller = rootInstaller,
-        installerManager = installerManager,
-        filesystem = filesystem,
-        appDataResolver = appDataResolver,
-        batchPatchCoordinator = batchPatchCoordinator,
-        downloadUrlResolver = downloadUrlResolver,
-        localApkSources = localApkSources,
-        compatibleVersions = compatibleVersionsFlow,
-        recommendedVersions = recommendedVersionsFlow,
-        expertModePanel = expertModePanel,
-        patcherProcesses = patcherProcesses
-    )
+    /**
+     * Sets up a patching run for one app, and the dialogs it goes through. Given the scope of this
+     * screen to run in and the version data the app list reads too, the rest comes from Koin.
+     */
+    val patchFlow: PatchFlow = get { parametersOf(viewModelScope, compatibleVersionsFlow) }
 
     init {
         observeManagerUpdate()
-        triggerUpdateCheck()
+        // As the sources are checked on launch, see PatchBundleRepository.updateCheck
+        viewModelScope.launch {
+            if (prefs.autoUpdates.get().checksOnLaunch) checkForManagerUpdates()
+        }
         observeLoadingState()
         observeSnackbarState()
     }
@@ -356,7 +175,7 @@ class HomeViewModel(
                 val updateEnded = progress?.result in setOf(
                     PatchBundleRepository.BundleUpdateResult.NoInternet,
                     PatchBundleRepository.BundleUpdateResult.Error,
-                    PatchBundleRepository.BundleUpdateResult.SkippedMetered
+                    PatchBundleRepository.BundleUpdateResult.UpdatesAvailable
                 )
                 // If no sources are enabled (and we know the DB has been read), there is nothing
                 // to load - this is a valid terminal state, not a loading state.
@@ -377,26 +196,22 @@ class HomeViewModel(
     private fun observeSnackbarState() {
         viewModelScope.launch {
             combine(patchBundleRepository.bundleUpdateProgress, _isRefreshing, ::Pair).collect { (progress, refreshing) ->
-                // A pull spins its own indicator while the check runs, so the alert only tells how it ended
-                if (progress == null || (refreshing && progress.result == PatchBundleRepository.BundleUpdateResult.None)) {
-                    showBundleUpdateSnackbar = false
-                    return@collect
-                }
-                showBundleUpdateSnackbar = true
-                snackbarStatus = when (progress.result) {
+                // A pull spins its own indicator while the check runs, so the alert only tells how it ended,
+                // and a quiet check shows nothing until something is downloading.
+                // Updates left to download stay on their own alert, which outlasts this one
+                val checkingQuietly = progress?.quiet == true &&
+                        progress.phase == PatchBundleRepository.BundleUpdatePhase.Checking
+                val status = when (progress?.result) {
+                    null, PatchBundleRepository.BundleUpdateResult.UpdatesAvailable -> null
+                    PatchBundleRepository.BundleUpdateResult.None ->
+                        BundleUpdateStatus.Updating.takeUnless { refreshing || checkingQuietly }
                     PatchBundleRepository.BundleUpdateResult.Success,
                     PatchBundleRepository.BundleUpdateResult.NoUpdates -> BundleUpdateStatus.Success
-                    PatchBundleRepository.BundleUpdateResult.NoInternet,
+                    PatchBundleRepository.BundleUpdateResult.NoInternet -> BundleUpdateStatus.Offline
                     PatchBundleRepository.BundleUpdateResult.Error -> BundleUpdateStatus.Error
-                    PatchBundleRepository.BundleUpdateResult.None -> BundleUpdateStatus.Updating
-                    PatchBundleRepository.BundleUpdateResult.SkippedMetered -> BundleUpdateStatus.Warning
                 }
-                updatesSkippedDueToMetered = when (progress.result) {
-                    PatchBundleRepository.BundleUpdateResult.SkippedMetered -> true
-                    PatchBundleRepository.BundleUpdateResult.Success,
-                    PatchBundleRepository.BundleUpdateResult.NoUpdates -> false
-                    else -> updatesSkippedDueToMetered
-                }
+                showBundleUpdateSnackbar = status != null
+                status?.let { snackbarStatus = it }
             }
         }
     }
@@ -436,6 +251,26 @@ class HomeViewModel(
     val savedBatchQueue: StateFlow<SavedBatchQueue?> = batchPatchCoordinator.savedQueue
 
     /**
+     * Every app whose card offers a rebuild, a newer app version as much as newer patches: the
+     * queue fetches the newer APK itself where it may, and asks for one otherwise. Those already
+     * queued are left to the queue's own alert.
+     */
+    val repatchableApps: StateFlow<List<HomeAppItem>> = combine(apps.homeAppState, savedBatchQueue) { state, saved ->
+        val queued = saved?.targets.orEmpty().mapTo(HashSet()) { it.id }
+        state?.visible.orEmpty().filter { it.status.offersRebuild && it.batchTarget().id !in queued }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * Whether the batch queue can open on [targets], saying why where it cannot. A live queue
+     * keeps its own selection, so it opens as it is and says so instead of swapping the apps.
+     */
+    fun canOpenBatchQueue(targets: List<BatchTarget>): Boolean {
+        if (!canStartPatching() || targets.isEmpty()) return false
+        if (batchPatchRunning) messages.show(R.string.batch_patch_in_progress)
+        return true
+    }
+
+    /**
      * Mirrors the resolved update into [updatedManagerVersion] so the banner also appears when
      * a background check finds the release. A failed check is ignored rather than hiding a
      * banner the user is already looking at.
@@ -466,143 +301,10 @@ class HomeViewModel(
         }
     }
 
-    /**
-     * Imports each file through [importLocalFiles]. Each new source starts with [options], see
-     * [onSourcesAdded].
-     */
-    private fun importLocalSources(imports: List<Pair<Uri, Int?>>, options: NewSourceOptions) = viewModelScope.launch {
-        val added = withContext(NonCancellable) { importLocalFiles(imports) }
-        onSourcesAdded(added, options)
-    }
-
-    /**
-     * Imports each file, as a new local source or into the one its uid names, one after another
-     * under one import message.
-     *
-     * @return The uids of the new sources, without the ones updated in place.
-     */
-    private suspend fun importLocalFiles(imports: List<Pair<Uri, Int?>>): List<Int> {
-        if (imports.isEmpty()) return emptyList()
-        val importing = messages.showUntilDismissed(R.string.importing_ellipsis)
-        val imported = try {
-            imports.map { (uri, replacingUid) -> replacingUid to importLocalFile(uri, replacingUid) }
-        } finally {
-            importing.dismiss()
-        }
-        // A file that failed has already said why
-        if (imported.any { (_, uid) -> uid != null }) messages.show(R.string.imported_successfully)
-        // Two files carrying the same bundle land on the same source
-        return imported.mapNotNull { (replacingUid, uid) -> uid.takeIf { replacingUid == null } }.distinct()
-    }
-
-    /**
-     * Adds a remote source for each of [urls], downloaded together as one update. Each added source
-     * starts with [options], see [onSourcesAdded], and brings as much as [scope] asks for.
-     */
-    fun createRemoteSources(
-        urls: List<String>,
-        options: NewSourceOptions,
-        scope: SourceScope
-    ) = viewModelScope.launch {
-        val added = withContext(NonCancellable) {
-            patchBundleRepository.createRemotes(urls, keptApps = scope.keptApps, usePrerelease = options.usePrerelease)
-        }
-        onSourcesAdded(added, options, scope)
-    }
-
-    /**
-     * With [NewSourceOptions.chooseApps] queues the app list of each of [uids] that has apps to list
-     * as its patches load, then hints at the swipe gestures of the source cards.
-     *
-     * A source only appears among the loaded ones once its patches are in, which is also what the
-     * list is built from. The sources load together, so they are taken as each one arrives rather
-     * than in turn, and one that never loads holds back none of the others.
-     *
-     * A source added for less than the whole of it has left out its other apps as it loaded, see
-     * [PatchBundleRepository.createRemotes]. They were never offered, so none of them is new to the
-     * user, and a source that turns out not to have what [scope] asks for is added as any other.
-     */
-    private suspend fun onSourcesAdded(uids: List<Int>, options: NewSourceOptions, scope: SourceScope = SourceScope.Whole) {
-        if (uids.isEmpty()) return
-
-        val pending = uids.toMutableList()
-        val loaded = mutableMapOf<Int, PatchBundleInfo>()
-        withTimeoutOrNull(NEW_SOURCE_LOAD_TIMEOUT) {
-            patchBundleRepository.allBundlesInfoFlow.first { info ->
-                pending.removeAll { uid ->
-                    val bundle = info[uid] ?: return@removeAll false
-                    loaded[uid] = bundle
-                    // Universal patches put no app on the home screen, so there would be nothing to list
-                    if (options.chooseApps && bundle.listedApps().isNotEmpty()) sourceAppsQueue += uid
-                    true
-                }
-                pending.isEmpty()
-            }
-        }
-        if (scope != SourceScope.Whole) withContext(NonCancellable) {
-            loaded.forEach { (uid, bundle) ->
-                if (scope.isMetBy(bundle)) sourceMuteRepository.markNewAppsSeen(uid)
-                else sourceMuteRepository.resetForBundle(uid)
-            }
-        }
-        delay(1.5.seconds)
-        apps.triggerSwipeGestureHint()
-    }
-
-    /**
-     * Points an existing local source at a newly picked file. Adding the updated file instead
-     * would create a second source and strand the patch selection on the old one.
-     */
-    fun updateLocalSource(uid: Int, patchBundle: Uri) = importLocalSources(listOf(patchBundle to uid), NewSourceOptions())
-
-    /** @return The uid of the source [patchBundle] landed under, or null when it could not be read. */
-    private suspend fun importLocalFile(patchBundle: Uri, replacingUid: Int?): Int? {
-        val permissionFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION
-        var persistedPermission = false
-        // A cloud provider may fetch the whole file to answer this
-        val size = withContext(Dispatchers.IO) {
-            runCatching {
-                contentResolver.openFileDescriptor(patchBundle, "r")
-                    ?.use { it.statSize.takeIf { sz -> sz > 0 } }
-                    ?: contentResolver.query(
-                        patchBundle,
-                        arrayOf(OpenableColumns.SIZE),
-                        null,
-                        null,
-                        null
-                    )
-                        ?.use { cursor ->
-                            val index = cursor.getColumnIndex(OpenableColumns.SIZE)
-                            if (index != -1 && cursor.moveToFirst()) cursor.getLong(index) else null
-                        }
-            }.getOrNull()
-        }?.takeIf { it > 0L }
-        try {
-            contentResolver.takePersistableUriPermission(patchBundle, permissionFlags)
-            persistedPermission = true
-        } catch (_: SecurityException) {
-            // Provider may not support persistable permissions; fall back to transient grant
-        }
-
-        val openStream: suspend () -> InputStream = { openLocalFile(patchBundle) }
-        return try {
-            if (replacingUid != null) {
-                patchBundleRepository.replaceLocal(replacingUid, size, openStream)
-            } else {
-                patchBundleRepository.createLocal(size, openStream)
-            }
-        } finally {
-            if (persistedPermission) {
-                try {
-                    contentResolver.releasePersistableUriPermission(
-                        patchBundle,
-                        permissionFlags
-                    )
-                } catch (_: SecurityException) {
-                    // Ignore if provider revoked or already released
-                }
-            }
-        }
+    /** Checks the sources and the manager for updates, when a notification asks for it. */
+    suspend fun checkForUpdates() {
+        patchBundleRepository.updateCheck()
+        checkForManagerUpdates()
     }
 
     /**
@@ -611,30 +313,7 @@ class HomeViewModel(
      */
     fun handleDeepLinkAddSource(source: MainViewModel.DeepLinkSource) {
         dismissOpenDialogs()
-        deepLinkPendingSource = source
-    }
-
-    /**
-     * User confirmed adding the source from the deep link confirmation dialog.
-     *
-     * A link for one app from a source that is already here only asks for that app, so it is
-     * brought back to the source rather than the source being refused as a duplicate.
-     */
-    fun confirmDeepLinkSource(options: NewSourceOptions) {
-        val source = deepLinkPendingSource ?: return
-        deepLinkPendingSource = null
-        val scope = source.scope
-        val existingUid = patchBundleRepository.existingSourceUid(source.url)
-        if (scope is SourceScope.App && existingUid != null) {
-            viewModelScope.launch { sourceMuteRepository.unmuteApps(existingUid, listOf(scope.packageName)) }
-        } else {
-            createRemoteSources(listOf(source.url), options, scope)
-        }
-    }
-
-    /** User dismissed the deep link confirmation dialog. */
-    fun dismissDeepLinkSource() {
-        deepLinkPendingSource = null
+        sources.offerDeepLinkSource(source)
     }
 
     /**
@@ -644,9 +323,7 @@ class HomeViewModel(
     private fun dismissOpenDialogs() {
         patchFlow.cancel()
         showAndroid11Dialog = false
-        showRenameBundleDialog = false
-        bundleToRename = null
-        sourceAppsQueue = emptyList()
+        sources.dismissDialogs()
     }
 
     /**
@@ -659,14 +336,6 @@ class HomeViewModel(
     /** What the sources call each app, see [PatchBundleRepository.appDisplayNames]. */
     val appDisplayNamesFlow: StateFlow<Map<String, String>> = patchBundleRepository.appDisplayNames
 
-    /**
-     * Snapshot of all bundle info (including disabled) as a [StateFlow] for synchronous reads.
-     * Used by [getPatchesForPackage] which is called from Compose (non-suspend context).
-     */
-    private val allBundlesInfoState: StateFlow<Map<Int, PatchBundleInfo.Global>> =
-        patchBundleRepository.allBundlesInfoFlow
-            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
-
     private val patchSourcesState: StateFlow<Map<Int, PatchBundleSource>> =
         patchBundleRepository.sources
             .map { list -> list.associateBy { it.uid } }
@@ -676,72 +345,67 @@ class HomeViewModel(
     fun getPatchSource(uid: Int): PatchBundleSource? = patchSourcesState.value[uid]
 
     /**
-     * Returns all patches available for [packageName] across all enabled bundles.
-     * Groups them as Map<BundleUid, List<PatchInfo>> for the swipe-right patches dialog.
+     * What the patches dialog of [item] lists: the patches every enabled source has for it. A card
+     * without bundle metadata was patched via "Other apps" with universal patches, which no source
+     * names the app for, so it shows what was actually applied instead of an empty list. Applied
+     * names that reference bundles no longer available are dropped.
      */
-    fun getPatchesForPackage(packageName: String): Map<Int, List<PatchInfo>> {
-        val bundleInfo = allBundlesInfoState.value
-        return buildMap {
-            bundleInfo
-                .filter { (_, info) -> info.enabled }
-                .forEach { (uid, info) ->
-                    val patches = info.forPackage(packageName, null).patches
-                    if (patches.isNotEmpty()) put(uid, patches)
-                }
+    suspend fun patchesPreview(item: HomeAppItem): AppPatchesPreview = withContext(Dispatchers.Default) {
+        val packageName = item.packageName
+        val bundleInfo = patchBundleRepository.allBundlesInfoFlow.first()
+        val universalOnly = item.installedApp != null && packageName !in bundleAppMetadataFlow.value
+        val patchesByBundle = if (universalOnly) {
+            val applied = installedAppRepository.get(packageName)?.appliedPatches.orEmpty()
+            applied.entries.mapNotNull { (uid, patchNames) ->
+                if (patchNames.isEmpty()) return@mapNotNull null
+                val patchInfos = bundleInfo[uid]?.forPackage(packageName, null)?.patches
+                    ?.filter { it.name in patchNames }
+                    ?.sortedBy { it.name }
+                    ?: return@mapNotNull null
+                if (patchInfos.isEmpty()) null else uid to patchInfos
+            }.toMap()
+        } else {
+            buildMap {
+                bundleInfo
+                    .filter { (_, info) -> info.enabled }
+                    .forEach { (uid, info) ->
+                        val patches = info.forPackage(packageName, null).patches
+                        if (patches.isNotEmpty()) put(uid, patches)
+                    }
+            }
         }
+        AppPatchesPreview(
+            patchesByBundle = patchesByBundle,
+            bundleNames = patchesByBundle.keys.associateWith { uid -> bundleInfo[uid]?.name ?: uid.toString() },
+            launchPackage = (item.installedApp?.currentPackageName ?: packageName)
+                .takeIf { item.isInstalledOnDevice && pm.canLaunch(it) }
+        )
     }
-
-    /**
-     * Returns patches actually applied to [packageName], grouped as Map<BundleUid, List<PatchInfo>>.
-     * Used by the swipe-right dialog for cards patched via "Other apps" (universal patches),
-     * where getPatchesForPackage would return empty because no bundle declares them compatible.
-     * Names that reference bundles no longer available are silently dropped.
-     */
-    suspend fun getAppliedPatchesForPackage(packageName: String): Map<Int, List<PatchInfo>> {
-        val bundleInfo = allBundlesInfoState.value
-        val applied = installedAppRepository.getAppliedPatches(packageName)
-        return applied.entries.mapNotNull { (uid, patchNames) ->
-            if (patchNames.isEmpty()) return@mapNotNull null
-            val patchInfos = bundleInfo[uid]?.forPackage(packageName, null)?.patches
-                ?.filter { it.name in patchNames }
-                ?.sortedBy { it.name }
-                ?: return@mapNotNull null
-            if (patchInfos.isEmpty()) null else uid to patchInfos
-        }.toMap()
-    }
-
-    /**
-     * Returns the display name of the bundle with [uid], or null.
-     */
-    fun getBundleDisplayName(uid: Int): String? =
-        allBundlesInfoState.value[uid]?.name
-
-    /**
-     * The package [item] opens as on the device, patched or not, or null when it is not there or
-     * has nothing to open. Lets the user see what the app already does before patching it.
-     */
-    fun launchablePackage(item: HomeAppItem): String? =
-        (item.installedApp?.currentPackageName ?: item.packageName)
-            .takeIf { item.isInstalledOnDevice && pm.canLaunch(it) }
 
     fun openApp(packageName: String) = pm.launch(packageName)
 
-    suspend fun persistReinstalledApp(
+    /** What installs the saved builds of [items] again, those with no record or no saved build left out. */
+    fun reinstallRequests(items: List<HomeAppItem>): List<InstallQueueRequest> = items.mapNotNull { item ->
+        val installed = item.installedApp ?: return@mapNotNull null
+        val savedFile = item.savedApkFile ?: return@mapNotNull null
+        InstallQueueRequest(
+            file = savedFile,
+            appName = item.displayName,
+            originalPackageName = installed.originalPackageName,
+            installedApp = installed,
+            onPersistApp = { packageName, installType ->
+                persistReinstalledApp(installed, packageName, installType)
+            },
+            onInstalled = apps::notifyAppStateChanged
+        )
+    }
+
+    private suspend fun persistReinstalledApp(
         app: InstalledApp,
         packageName: String,
         installType: InstallType
     ): Boolean = withContext(Dispatchers.IO) {
-        val appliedPatches = installedAppRepository.getAppliedPatches(app.currentPackageName)
-        installedAppRepository.addOrUpdate(
-            currentPackageName = packageName,
-            originalPackageName = app.originalPackageName,
-            isClone = app.isClone,
-            version = app.version,
-            installType = installType,
-            patchSelection = appliedPatches,
-            selectionPayload = app.selectionPayload,
-            patchedAt = app.patchedAt
-        )
+        installedAppRepository.recordReinstall(app, packageName, installType)
         apps.notifyAppStateChanged(packageName)
         if (packageName != app.currentPackageName) apps.notifyAppStateChanged(app.currentPackageName)
         true
@@ -752,75 +416,41 @@ class HomeViewModel(
         if (installs.isEmpty()) return
 
         viewModelScope.launch {
-            var completed = 0
-            var skipped = 0
-            var unverified = 0
-            for (installed in installs) {
-                runCatching {
-                    when (installed.installType) {
-                        // Unmounting only removes the bind mount and the module files, so it is
-                        // safe even when the underlying package can no longer be identified
-                        InstallType.MOUNT -> {
-                            installerManager.uninstallPackage(installed.currentPackageName, installed.installType)
-                            installedAppRepository.delete(installed)
-                        }
-                        else -> {
-                            if (localApkSources.trackedPatchState(installed) != InstalledPatchState.Patched) {
-                                unverified++
-                                return@runCatching false
-                            }
-                            val removed = withTimeoutOrNull(BATCH_UNINSTALL_TIMEOUT) {
-                                installerManager.uninstallPackage(installed.currentPackageName, installed.installType)
-                                true
-                            } == true
-                            if (!removed) error(app.getString(R.string.uninstall_timeout))
-                        }
-                    }
-                    true
-                }.onSuccess { removed ->
-                    if (removed) completed++ else skipped++
-                    apps.notifyAppStateChanged(installed.currentPackageName)
-                }.onFailure { error ->
-                    skipped++
-                    if (error !is UninstallCancelledException) {
-                        messages.show(R.string.uninstall_app_fail, error.simpleMessage())
-                    }
-                }
-            }
-
-            if (unverified > 0) messages.show(R.string.uninstall_app_unverified)
-            app.batchActionSummary(R.plurals.batch_uninstall_summary, completed, skipped)
-                ?.let { messages.show(it) }
+            batchUninstaller.uninstall(
+                installs.map { BatchUninstaller.Target(it.currentPackageName, it.installType, tracked = it) }
+            ) { target -> apps.notifyAppStateChanged(target.packageName) }
         }
     }
 
-    /**
-     * Handle app button click.
-     */
-    fun handleAppClick(
-        packageName: String,
-        availablePatches: Int,
-        android11BugActive: Boolean,
-        installedApp: InstalledApp?
-    ) {
-        // If app is installed, allow click even during updates
-        if (installedApp != null) {
-            return // Caller will handle navigation
-        }
+    /** Whether the sources hold any patches yet, saying that they are loading while they do not. */
+    private fun sourcesLoaded(): Boolean {
+        if (availablePatches.value > 0) return true
+        messages.show(R.string.home_sources_are_loading)
+        return false
+    }
 
-        // Check if patches are being fetched
-        if (availablePatches <= 0) {
-            messages.show(R.string.home_sources_are_loading)
-            return
-        }
-
-        // Check for Android 11 installation bug
+    /** Whether a patch flow can start, saying or asking what stands in its way where it cannot. */
+    private fun canStartPatching(): Boolean {
+        if (!sourcesLoaded()) return false
         if (android11BugActive) {
             showAndroid11Dialog = true
-            return
+            return false
         }
+        return true
+    }
 
-        patchFlow.showPatchDialog(packageName)
+    /** Opens the information of an installed app, even while the sources update, or patches one not installed yet. */
+    fun handleAppClick(item: HomeAppItem) {
+        val installedApp = item.installedApp
+        when {
+            installedApp != null -> patchFlow.openInstalledAppInfo(installedApp.currentPackageName)
+            canStartPatching() -> patchFlow.showPatchDialog(item.packageName)
+        }
+    }
+
+    /** Starts patching an app the home screen does not list, under [title]. */
+    fun startOtherAppsFlow(title: String) {
+        if (sourcesLoaded()) patchFlow.startOtherAppsFlow(title)
     }
 
     /**
@@ -828,18 +458,16 @@ class HomeViewModel(
      * Shows a message and returns early if expert mode is disabled.
      * Otherwise, waits until [installedAppsLoading] is false before handing it to the patch flow.
      */
-    fun handleExternalApkUri(uri: Uri) {
-        viewModelScope.launch {
-            if (!prefs.useExpertMode.get()) {
-                messages.show(R.string.home_external_apk_expert_mode_required)
-                return@launch
-            }
-            // Wait for patches to be ready, capped in case the sources never answer
-            withTimeoutOrNull(30.seconds) {
-                snapshotFlow { installedAppsLoading }.first { !it }
-            }
-            patchFlow.handleApkSelection(uri)
+    private suspend fun handleExternalApkUri(uri: Uri) {
+        if (!prefs.useExpertMode.get()) {
+            messages.show(R.string.home_external_apk_expert_mode_required)
+            return
         }
+        // Wait for patches to be ready, capped in case the sources never answer
+        withTimeoutOrNull(30.seconds) {
+            snapshotFlow { installedAppsLoading }.first { !it }
+        }
+        patchFlow.handleApkSelection(uri)
     }
 
     override fun onCleared() {

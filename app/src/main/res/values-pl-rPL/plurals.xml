@@ -1,10 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Under the title of the contributors, how many are listed for the period picked -->
+    <plurals name="contributor_count">
+        <item quantity="one">%s użytkownik</item>
+        <item quantity="few">%s użytkowników</item>
+        <item quantity="many">%s użytkowników</item>
+        <item quantity="other">%s użytkowników</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="one">%s modyfikacja</item>
         <item quantity="few">%s modyfikacje</item>
         <item quantity="many">%s modyfikacji</item>
         <item quantity="other">%s modyfikacji</item>
+    </plurals>
+    <plurals name="universal_patch_count">
+        <item quantity="one">%s uniwersalna modyfikacja</item>
+        <item quantity="few">%s uniwersalne modyfikacje</item>
+        <item quantity="many">%s uniwersalne modyfikacje</item>
+        <item quantity="other">%s uniwersalne modyfikacje</item>
     </plurals>
     <!-- Subtitle of the open-source licenses page: how many libraries it lists -->
     <plurals name="library_count">
@@ -57,12 +70,6 @@
         <item quantity="few">Ukryto %s źródła. Dotknij, aby pokazać</item>
         <item quantity="many">Ukryto %s źródła. Dotknij, aby pokazać</item>
         <item quantity="other">Ukryto %s źródła. Dotknij, aby pokazać</item>
-    </plurals>
-    <plurals name="sources_search_patch_matches">
-        <item quantity="one">%s pasująca modyfikacja</item>
-        <item quantity="few">%s pasujące modyfikacje</item>
-        <item quantity="many">%s pasujących modyfikacji</item>
-        <item quantity="other">%s pasujących modyfikacji</item>
     </plurals>
     <plurals name="source_count">
         <item quantity="one">%s źródło</item>
@@ -130,11 +137,31 @@
         <item quantity="many">%s aplikacji gotowych do modyfikacji</item>
         <item quantity="other">%s aplikacji gotowych do modyfikacji</item>
     </plurals>
+    <!-- Badge on an app of a finished queue and value of the report row on a result: how many warnings the patching logged -->
+    <plurals name="patcher_warning_count">
+        <item quantity="one">%s ostrzeżenie</item>
+        <item quantity="few">%s ostrzeżenia</item>
+        <item quantity="many">%s ostrzeżeń</item>
+        <item quantity="other">%s ostrzeżeń</item>
+    </plurals>
+    <!-- Notice on a finished queue: how many of its apps were patched with warnings -->
+    <plurals name="batch_patch_warned_count">
+        <item quantity="one">%s aplikacja została zmodyfikowana z ostrzeżeniami</item>
+        <item quantity="few">%s aplikacje zostały zmodyfikowane z ostrzeżeniami</item>
+        <item quantity="many">%s aplikacji zostało zmodyfikowanych z ostrzeżeniami</item>
+        <item quantity="other">%s aplikacji zostało zmodyfikowanych z ostrzeżeniami</item>
+    </plurals>
+    <plurals name="batch_patch_left_out_count">
+        <item quantity="one">%s aplikacja zostanie pominięta, dopóki nie będzie miała pliku APK do zmodyfikowania</item>
+        <item quantity="few">%s aplikacje zostaną pominięte, dopóki nie będą miały pliku APK do zmodyfikowania</item>
+        <item quantity="many">%s aplikacji zostanie pominiętych, dopóki nie będą miały pliku APK do zmodyfikowania</item>
+        <item quantity="other">%s aplikacji zostanie pominiętych, dopóki nie będą miały pliku APK do zmodyfikowania</item>
+    </plurals>
     <plurals name="batch_queue_pending_count">
-        <item quantity="one">%s aplikacja w kolejce do zmodyfikowania</item>
-        <item quantity="few">%s aplikacje w kolejce do zmodyfikowania</item>
-        <item quantity="many">%s aplikacji w kolejce do zmodyfikowania</item>
-        <item quantity="other">%s aplikacji w kolejce do zmodyfikowania</item>
+        <item quantity="one">%s aplikacja w kolejce</item>
+        <item quantity="few">%s aplikacje w kolejce</item>
+        <item quantity="many">%s aplikacji w kolejce</item>
+        <item quantity="other">%s aplikacji w kolejce</item>
     </plurals>
     <plurals name="home_alerts_snoozed_count">
         <item quantity="one">%s ukryte powiadomienie, dotknij, aby je pokazać</item>
@@ -143,16 +170,29 @@
         <item quantity="other">%s ukrytych powiadomień, dotknij, aby je pokazać</item>
     </plurals>
     <plurals name="repatch_available_count">
-        <item quantity="one">%s aplikacja może zostać ponownie zmodyfikowana</item>
-        <item quantity="few">%s aplikacje mogą zostać ponownie zmodyfikowane</item>
-        <item quantity="many">%s aplikacji może zostać ponownie zmodyfikowanych</item>
-        <item quantity="other">%s aplikacji może zostać ponownie zmodyfikowanych</item>
+        <item quantity="one">%s aplikację można zaktualizować</item>
+        <item quantity="few">%s aplikacje można zaktualizować</item>
+        <item quantity="many">%s aplikacji można zaktualizować</item>
+        <item quantity="other">%s aplikacji można zaktualizować</item>
+    </plurals>
+    <!-- Shown beside a waiting queue, counting the apps not in it yet -->
+    <plurals name="repatch_available_more_count">
+        <item quantity="one">Jeszcze %s aplikację można zaktualizować</item>
+        <item quantity="few">Jeszcze %s aplikacje można zaktualizować</item>
+        <item quantity="many">Jeszcze %s aplikacji można zaktualizować</item>
+        <item quantity="other">Jeszcze %s aplikacji można zaktualizować</item>
     </plurals>
     <plurals name="batch_skipped_summary">
         <item quantity="one">Pominięto %s aplikację</item>
         <item quantity="few">Pominięto %s aplikacje</item>
         <item quantity="many">Pominięto %s aplikacji</item>
         <item quantity="other">Pominięto %s aplikacji</item>
+    </plurals>
+    <plurals name="settings_system_import_skipped_sources">
+        <item quantity="one">Zaimportowano z wyjątkiem wyborów z %s źródła niedodanego na tym urządzeniu</item>
+        <item quantity="few">Zaimportowano z wyjątkiem wyborów z %s źródeł niedodanych na tym urządzeniu</item>
+        <item quantity="many">Zaimportowano z wyjątkiem wyborów z %s źródeł niedodanych na tym urządzeniu</item>
+        <item quantity="other">Zaimportowano z wyjątkiem wyborów z %s źródeł niedodanych na tym urządzeniu</item>
     </plurals>
     <plurals name="home_app_info_repatch_cleaned_invalid_data">
         <item quantity="one">Usunięto %s przestarzałą modyfikację z zapisanych wyborów</item>

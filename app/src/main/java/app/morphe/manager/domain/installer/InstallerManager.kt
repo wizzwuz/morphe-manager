@@ -17,10 +17,8 @@ import android.content.ClipData
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
-import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.util.Log
@@ -36,9 +34,22 @@ import app.morphe.manager.util.AOSP_INSTALLER_PACKAGE
 import app.morphe.manager.util.AOSP_INSTALLER_PACKAGE_LEGACY
 import app.morphe.manager.util.APK_MIMETYPE
 import app.morphe.manager.util.PLAY_STORE_INSTALLER_PACKAGE
+import app.morphe.manager.util.isSystemApp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import java.io.File
+import kotlin.time.Duration.Companion.seconds
 
 private const val TAG = "Morphe InstallerManager"
+
+private val POLL_INTERVAL = 1.5.seconds
 
 class InstallerManager(
     private val app: Application,
@@ -56,56 +67,47 @@ class InstallerManager(
             .map { it.packageName }
             .toSet()
 
-    fun listEntries(target: InstallTarget, includeNone: Boolean): List<Entry> {
+    /**
+     * The installers to pick from, [selected] among them even once the device no longer offers it,
+     * so a choice made earlier never drops out of the list.
+     */
+    fun listEntries(selected: Token): List<Entry> {
         val hiddenPackages = hiddenInstallerPackages
-        val entries = mutableListOf<Entry>()
+        val entries = listOf(
+            Token.Internal,
+            Token.PlayStore,
+            Token.Root,
+            Token.RootPlayStore,
+            Token.Shizuku,
+            Token.ShizukuPlayStore
+        ).mapTo(mutableListOf()) { entryFor(it) }
 
-        entryFor(Token.Internal, target, checkRoot = false)?.let(entries::add)
-        entryFor(Token.PlayStore, target, checkRoot = false)?.let(entries::add)
-        entryFor(Token.Root, target, checkRoot = false)?.let(entries::add)
-        entryFor(Token.RootPlayStore, target, checkRoot = false)?.let(entries::add)
-        entryFor(Token.Shizuku, target, checkRoot = false)?.let(entries::add)
-        entryFor(Token.ShizukuPlayStore, target, checkRoot = false)?.let(entries::add)
-
-        val activityEntries = queryInstallerActivities()
+        entries += queryInstallerActivities()
+            .asSequence()
             .filter(::isInstallerCandidate)
             .distinctBy { it.activityInfo.packageName }
-            .mapNotNull { info ->
-                val component = ComponentName(info.activityInfo.packageName, info.activityInfo.name)
-                if (isDefaultComponent(component)) return@mapNotNull null
-                if (component.packageName in hiddenPackages) return@mapNotNull null
-                if (isExcludedDuplicate(component.packageName, info.loadLabel(packageManager).toString())) {
-                    return@mapNotNull null
-                }
-                entryFor(Token.Component(component), target, checkRoot = false)
+            .map { ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
+            .filterNot { component ->
+                isDefaultComponent(component) ||
+                        component.packageName in hiddenPackages ||
+                        isExcludedDuplicate(component)
             }
+            .map { entryFor(Token.Component(it)) }
             .sortedBy { it.label.lowercase() }
 
-        entries += activityEntries
-
-        val customEntries = readCustomInstallerTokens()
-            .mapNotNull { token ->
-                entryFor(token, target, checkRoot = false)
+        entries += readCustomInstallerTokens()
+            .filterNot { token ->
+                token.componentName.packageName in hiddenPackages || entries.any { it.token == token }
             }
-            .filterNot { entry ->
-                val componentToken = entry.token as? Token.Component ?: return@filterNot false
-                componentToken.componentName.packageName in hiddenPackages
-            }
-            .filterNot { customEntry ->
-                entries.any { tokensEqual(it.token, customEntry.token) }
-            }
+            .map { entryFor(it) }
             .sortedBy { it.label.lowercase() }
 
-        entries += customEntries
-
-        if (includeNone) {
-            entryFor(Token.None, target, checkRoot = false)?.let(entries::add)
-        }
+        if (entries.none { it.token == selected }) entries += entryFor(selected)
 
         return entries
     }
 
-    fun describeEntry(token: Token, target: InstallTarget): Entry? = entryFor(token, target)
+    fun describeEntry(token: Token): Entry = entryFor(token)
 
     fun parseToken(value: String?): Token {
         val token = when (value) {
@@ -136,7 +138,33 @@ class InstallerManager(
         is Token.Component -> token.componentName.flattenToString()
     }
 
-    fun getPrimaryToken(): Token = parseToken(prefs.installerPrimary.getBlocking())
+    fun getPreferredToken(): Token = parseToken(prefs.installerPrimary.getBlocking())
+
+    private val preferredToken: Flow<Token> =
+        prefs.installerPrimary.flow.map(::parseToken).distinctUntilChanged()
+
+    /** [listEntries] of the preferred installer, kept current as [polled] does. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val preferredEntries: Flow<List<Entry>> = preferredToken.flatMapLatest { token -> polled { listEntries(token) } }
+
+    /** [describeEntry] of the preferred installer, kept current as [polled] does. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val preferredEntry: Flow<Entry> = preferredToken.flatMapLatest { token -> polled { describeEntry(token) } }
+
+    /** [shizukuStatus], kept current as [polled] does. */
+    val shizukuStatusUpdates: Flow<SessionInstaller.ShizukuStatus> = polled(::shizukuStatus)
+
+    /**
+     * What [read] returns, read again every so often while collected, so an installer that came,
+     * went or changed its availability shows up on its own. Each read asks PackageManager or
+     * Shizuku, so it stays off the main thread, and one equal to the last is not emitted again.
+     */
+    private fun <T> polled(read: () -> T): Flow<T> = flow {
+        while (true) {
+            emit(read())
+            delay(POLL_INTERVAL)
+        }
+    }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
     /** Whether apps are patched for root mount without asking first. */
     fun mountsByDefault(): Boolean =
@@ -151,12 +179,11 @@ class InstallerManager(
      * silently or through a confirmation the installer knows how to put in front of them.
      *
      * @param mount Whether the build is mounted rather than installed, which root does without
-     *   any installer, so asking for one leaves nothing to wait for.
+     *   any installer, so the setting alone decides whether it starts on its own.
      */
     suspend fun autoInstallAllowed(targetPackageName: String, mount: Boolean): Boolean {
-        val afterPatching = prefs.afterPatching.get()
-        if (mount) return afterPatching != AfterPatching.MANUAL
-        if (afterPatching != AfterPatching.INSTALL) return false
+        if (prefs.afterPatching.get() != AfterPatching.INSTALL) return false
+        if (mount) return true
 
         return when (val token = parseToken(prefs.installerPrimary.get())) {
             // A system session only updates an app silently in some cases
@@ -165,8 +192,8 @@ class InstallerManager(
         }
     }
 
-    suspend fun updatePrimaryToken(token: Token) {
-        Log.d(TAG, "updatePrimaryToken -> ${token.describe()}")
+    suspend fun updatePreferredToken(token: Token) {
+        Log.d(TAG, "updatePreferredToken -> ${token.describe()}")
         prefs.installerPrimary.update(tokenToPreference(token))
     }
 
@@ -176,10 +203,10 @@ class InstallerManager(
             return
         }
 
-        when (val primaryToken = getPrimaryToken()) {
+        when (val preferredToken = getPreferredToken()) {
             Token.Shizuku,
             Token.ShizukuPlayStore -> {
-                if (availabilityFor(primaryToken, InstallTarget.PATCHER, checkRoot = true).available) {
+                if (availabilityFor(preferredToken, checkRoot = true).available) {
                     when (val result = sessionInstaller.uninstallShizuku(packageName)) {
                         UninstallResult.Success -> return
                         is UninstallResult.Failure -> throw Exception(
@@ -192,7 +219,7 @@ class InstallerManager(
 
             Token.Root,
             Token.RootPlayStore -> {
-                if (availabilityFor(primaryToken, InstallTarget.PATCHER, checkRoot = true).available) {
+                if (availabilityFor(preferredToken, checkRoot = true).available) {
                     rootInstaller.uninstallPackage(packageName)
                 } else {
                     sessionInstaller.uninstall(packageName)
@@ -206,65 +233,64 @@ class InstallerManager(
     /**
      * Resolves the installation plan based on user's preferred installer.
      * Returns a [ResolvedPlan] which includes the plan and information about
-     * whether the primary installer was unavailable.
+     * whether the preferred installer was unavailable.
      */
     fun resolvePlanWithStatus(
-        target: InstallTarget,
         sourceFile: File,
         expectedPackage: String,
         sourceLabel: String?,
-        primaryTokenOverride: Token? = null
+        tokenOverride: Token? = null
     ): ResolvedPlan {
-        val primaryToken = primaryTokenOverride ?: getPrimaryToken()
-        val primaryAvailability = availabilityFor(primaryToken, target, checkRoot = true)
+        val preferredToken = tokenOverride ?: getPreferredToken()
+        val preferredAvailability = availabilityFor(preferredToken, checkRoot = true)
 
-        // If primary is available, use it
-        if (primaryAvailability.available) {
-            val plan = createPlan(primaryToken, target, sourceFile, expectedPackage, sourceLabel)
+        // If the preferred installer is available, use it
+        if (preferredAvailability.available) {
+            val plan = createPlan(preferredToken, sourceFile, expectedPackage, sourceLabel)
             if (plan != null) {
                 return ResolvedPlan(
                     plan = plan,
-                    primaryUnavailable = false,
-                    primaryToken = primaryToken,
+                    preferredUnavailable = false,
+                    preferredToken = preferredToken,
                     unavailabilityReason = null
                 )
             }
         }
 
-        // Primary is unavailable - check if it's Shizuku or root (special cases)
-        val isSpecialInstaller = primaryToken == Token.Shizuku ||
-                primaryToken == Token.ShizukuPlayStore ||
-                primaryToken.usesRoot
+        // The preferred installer is unavailable - check if it's Shizuku or root (special cases)
+        val isSpecialInstaller = preferredToken == Token.Shizuku ||
+                preferredToken == Token.ShizukuPlayStore ||
+                preferredToken.usesRoot
 
         if (isSpecialInstaller) {
             // Return info about unavailability so UI can show appropriate dialog
             return ResolvedPlan(
-                plan = InstallPlan.Internal(target), // Fallback
-                primaryUnavailable = true,
-                primaryToken = primaryToken,
-                unavailabilityReason = primaryAvailability.reason
+                plan = InstallPlan.Internal, // Fallback
+                preferredUnavailable = true,
+                preferredToken = preferredToken,
+                unavailabilityReason = preferredAvailability.reason
             )
         }
 
         // For other installers, try fallback sequence
-        val sequence = buildSequence(target)
+        val sequence = buildSequence()
         sequence.forEach { token ->
-            createPlan(token, target, sourceFile, expectedPackage, sourceLabel)?.let { plan ->
+            createPlan(token, sourceFile, expectedPackage, sourceLabel)?.let { plan ->
                 return ResolvedPlan(
                     plan = plan,
-                    primaryUnavailable = primaryToken != token,
-                    primaryToken = primaryToken,
-                    unavailabilityReason = if (primaryToken != token) primaryAvailability.reason else null
+                    preferredUnavailable = preferredToken != token,
+                    preferredToken = preferredToken,
+                    unavailabilityReason = if (preferredToken != token) preferredAvailability.reason else null
                 )
             }
         }
 
         // Fallback to internal install
         return ResolvedPlan(
-            plan = InstallPlan.Internal(target),
-            primaryUnavailable = primaryToken != Token.Internal,
-            primaryToken = primaryToken,
-            unavailabilityReason = primaryAvailability.reason
+            plan = InstallPlan.Internal,
+            preferredUnavailable = preferredToken != Token.Internal,
+            preferredToken = preferredToken,
+            unavailabilityReason = preferredAvailability.reason
         )
     }
 
@@ -283,19 +309,18 @@ class InstallerManager(
     /** The plan for [token], whose availability callers have already checked. */
     private fun createPlan(
         token: Token,
-        target: InstallTarget,
         sourceFile: File,
         expectedPackage: String,
         sourceLabel: String?
     ): InstallPlan? {
         return when (token) {
-            Token.Internal -> InstallPlan.Internal(target)
-            Token.PlayStore -> InstallPlan.PlayStore(target)
-            Token.Root -> InstallPlan.Root(target)
-            Token.RootPlayStore -> InstallPlan.RootPlayStore(target)
+            Token.Internal -> InstallPlan.Internal
+            Token.PlayStore -> InstallPlan.PlayStore
+            Token.Root -> InstallPlan.Root
+            Token.RootPlayStore -> InstallPlan.RootPlayStore
             Token.None -> null
-            Token.Shizuku -> InstallPlan.Shizuku(target)
-            Token.ShizukuPlayStore -> InstallPlan.ShizukuPlayStore(target)
+            Token.Shizuku -> InstallPlan.Shizuku
+            Token.ShizukuPlayStore -> InstallPlan.ShizukuPlayStore
             is Token.Component -> {
                 val uri = InstallerFileProvider.getUriForFile(app, sourceFile)
                 val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -321,7 +346,6 @@ class InstallerManager(
                             Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
                 )
                 InstallPlan.External(
-                    target = target,
                     intent = intent,
                     sharedFile = File(app.cacheDir, "${InstallerFileProvider.SHARE_DIR}/${sourceFile.name}"),
                     uri = uri,
@@ -334,113 +358,74 @@ class InstallerManager(
         }
     }
 
-    private fun tokensEqual(a: Token, b: Token): Boolean = when {
-        a === b -> true
-        a is Token.Component && b is Token.Component -> a.componentName == b.componentName
-        else -> false
-    }
-
     private fun resolveLabel(componentName: ComponentName): String =
         runCatching {
             val activityInfo: ActivityInfo = packageManager.getActivityInfo(componentName, 0)
             activityInfo.loadLabel(packageManager).toString()
         }.getOrDefault(componentName.packageName)
 
-    private fun entryFor(token: Token, target: InstallTarget, checkRoot: Boolean = true): Entry? = when (token) {
-        Token.Internal -> Entry(
-            token = Token.Internal,
-            label = app.getString(R.string.home_app_info_install_type_system_installer),
-            description = app.getString(R.string.installer_internal_description),
-            availability = Availability(true),
-            icon = loadInstallerIcon(defaultInstallerPackage)
-        )
-
-        Token.None -> Entry(
-            token = Token.None,
-            label = app.getString(R.string.installer_option_none),
-            description = app.getString(R.string.installer_none_description),
-            availability = Availability(true),
-            icon = null
-        )
-
-        Token.PlayStore -> Entry(
-            token = Token.PlayStore,
-            label = app.getString(R.string.home_app_info_install_type_play_store),
-            description = app.getString(R.string.installer_play_store_description),
-            availability = availabilityFor(Token.PlayStore, target, checkRoot),
-            icon = loadInstallerIcon(PLAY_STORE_INSTALLER_PACKAGE)
-        )
-
-        Token.Root -> Entry(
-            token = Token.Root,
-            label = app.getString(R.string.home_app_info_install_type_root),
-            description = app.getString(R.string.installer_root_description),
-            availability = availabilityFor(Token.Root, target, checkRoot),
-            icon = null
-        )
-
-        Token.RootPlayStore -> Entry(
-            token = Token.RootPlayStore,
-            label = app.getString(R.string.home_app_info_install_type_root_play_store),
-            description = app.getString(R.string.installer_root_play_store_description),
-            availability = availabilityFor(Token.RootPlayStore, target, checkRoot),
-            icon = loadInstallerIcon(PLAY_STORE_INSTALLER_PACKAGE)
-        )
-
-        Token.Shizuku -> Entry(
-            token = Token.Shizuku,
-            label = app.getString(R.string.home_app_info_install_type_shizuku),
-            description = app.getString(R.string.installer_shizuku_description),
-            availability = availabilityFor(Token.Shizuku, target, checkRoot),
-            icon = sessionInstaller.shizukuPackageName()?.let { loadInstallerIcon(it) }
-        )
-
-        Token.ShizukuPlayStore -> Entry(
-            token = Token.ShizukuPlayStore,
-            label = app.getString(R.string.home_app_info_install_type_shizuku_play_store),
-            description = app.getString(R.string.installer_shizuku_play_store_description),
-            availability = availabilityFor(Token.ShizukuPlayStore, target, checkRoot),
-            icon = sessionInstaller.shizukuPackageName()?.let { loadInstallerIcon(it) }
-        )
-
-        is Token.Component -> {
-            val availability = availabilityFor(token, target, checkRoot)
-            Entry(
+    /**
+     * How [token] is offered. Availability is only what can be told without asking for root, since
+     * entries are read again and again while an installer choice is on screen.
+     */
+    private fun entryFor(token: Token): Entry {
+        val (label, description) = when (token) {
+            Token.Internal ->
+                R.string.home_app_info_install_type_system_installer to R.string.installer_internal_description
+            Token.None -> R.string.installer_option_none to R.string.installer_none_description
+            Token.PlayStore ->
+                R.string.home_app_info_install_type_play_store to R.string.installer_play_store_description
+            Token.Root -> R.string.home_app_info_install_type_root to R.string.installer_root_description
+            Token.RootPlayStore ->
+                R.string.home_app_info_install_type_root_play_store to R.string.installer_root_play_store_description
+            Token.Shizuku -> R.string.home_app_info_install_type_shizuku to R.string.installer_shizuku_description
+            Token.ShizukuPlayStore ->
+                R.string.home_app_info_install_type_shizuku_play_store to R.string.installer_shizuku_play_store_description
+            is Token.Component -> return Entry(
                 token = token,
                 label = resolveLabel(token.componentName),
                 description = token.componentName.packageName,
-                availability = availability,
-                icon = loadInstallerIcon(token.componentName)
+                availability = availabilityFor(token, checkRoot = false),
+                iconPackageName = token.componentName.packageName
             )
         }
+        return Entry(
+            token = token,
+            label = app.getString(label),
+            description = app.getString(description),
+            availability = availabilityFor(token, checkRoot = false),
+            iconPackageName = when (token) {
+                Token.PlayStore, Token.RootPlayStore -> PLAY_STORE_INSTALLER_PACKAGE
+                Token.Shizuku, Token.ShizukuPlayStore -> sessionInstaller.shizukuPackageName()
+                else -> null
+            }
+        )
     }
 
-    private fun buildSequence(target: InstallTarget): List<Token> {
+    private fun buildSequence(): List<Token> {
         val tokens = mutableListOf<Token>()
-        val primary = getPrimaryToken()
+        val preferred = getPreferredToken()
 
         fun add(token: Token) {
             if (token == Token.None) return
             if (token in tokens) return
             // Use checkRoot = true here to ensure we only add available installers
-            if (!availabilityFor(token, target, checkRoot = true).available) return
+            if (!availabilityFor(token, checkRoot = true).available) return
             tokens += token
         }
 
-        add(primary)
+        add(preferred)
 
         if (Token.Internal !in tokens) add(Token.Internal)
 
         return tokens
     }
 
-    private fun availabilityFor(token: Token, target: InstallTarget, checkRoot: Boolean = true): Availability = when (token) {
+    private fun availabilityFor(token: Token, checkRoot: Boolean = true): Availability = when (token) {
         Token.Internal -> Availability(true)
         Token.PlayStore -> Availability(true)
         Token.Root,
-        Token.RootPlayStore -> if (!target.supportsRoot) {
-            Availability(false, R.string.installer_status_not_supported)
-        } else if (checkRoot) {
+        Token.RootPlayStore -> if (checkRoot) {
             if (!rootInstaller.hasRootAccess()) {
                 Availability(false, R.string.installer_status_requires_root)
             } else {
@@ -468,9 +453,7 @@ class InstallerManager(
         }
 
         Token.ShizukuPlayStore -> {
-            if (target != InstallTarget.PATCHER) {
-                Availability(false, R.string.installer_status_not_supported)
-            } else if (!sessionInstaller.isShizukuInstalled()) {
+            if (!sessionInstaller.isShizukuInstalled()) {
                 Availability(false, R.string.installer_status_shizuku_not_installed)
             } else if (checkRoot) {
                 sessionInstaller.shizukuAvailability()
@@ -504,16 +487,9 @@ class InstallerManager(
         )
 
     private fun resolveDefaultInstallerComponent(): ComponentName? {
-        fun isSystemApp(packageName: String): Boolean {
-            val info = runCatching { packageManager.getApplicationInfo(packageName, 0) }.getOrNull()
-                ?: return false
-            val flags = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
-            return info.flags and flags != 0
-        }
-
         val candidates = queryInstallerActivities()
             .filter(::isInstallerCandidate)
-            .filter { isSystemApp(it.activityInfo.packageName) }
+            .filter { it.activityInfo.applicationInfo.isSystemApp }
 
         if (candidates.isEmpty()) return null
 
@@ -536,15 +512,9 @@ class InstallerManager(
     private fun isDefaultComponent(componentName: ComponentName): Boolean =
         defaultInstallerPackage == componentName.packageName
 
-    private fun loadInstallerIcon(componentName: ComponentName): Drawable? =
-        loadInstallerIcon(componentName.packageName)
-
-    private fun loadInstallerIcon(packageName: String?): Drawable? =
-        packageName?.let { runCatching { packageManager.getApplicationIcon(it) }.getOrNull() }
-
-    private fun isExcludedDuplicate(packageName: String, label: String): Boolean =
-        packageName == AOSP_INSTALLER_PACKAGE &&
-                label.equals(AOSP_INSTALLER_LABEL, ignoreCase = true)
+    private fun isExcludedDuplicate(component: ComponentName): Boolean =
+        component.packageName == AOSP_INSTALLER_PACKAGE &&
+                resolveLabel(component).equals(AOSP_INSTALLER_LABEL, ignoreCase = true)
 
     private fun isInstallerCandidate(info: ResolveInfo): Boolean {
         if (!info.activityInfo.exported) return false
@@ -561,12 +531,18 @@ class InstallerManager(
         }
     }
 
+    /**
+     * An installer as it is offered. Holds no drawable, so two reads that found the same compare
+     * equal and polling them recomposes nothing until something changes.
+     *
+     * @param iconPackageName The app whose icon stands for the installer, null for a generic one.
+     */
     data class Entry(
         val token: Token,
         val label: String,
         val description: String?,
         val availability: Availability,
-        val icon: Drawable?
+        val iconPackageName: String?
     )
 
     data class Availability(
@@ -580,8 +556,8 @@ class InstallerManager(
      */
     data class ResolvedPlan(
         val plan: InstallPlan,
-        val primaryUnavailable: Boolean,
-        val primaryToken: Token,
+        val preferredUnavailable: Boolean,
+        val preferredToken: Token,
         @param:StringRes val unavailabilityReason: Int?
     )
 
@@ -613,14 +589,13 @@ class InstallerManager(
     }
 
     sealed class InstallPlan {
-        data class Internal(val target: InstallTarget) : InstallPlan()
-        data class PlayStore(val target: InstallTarget) : InstallPlan()
-        data class Root(val target: InstallTarget) : InstallPlan()
-        data class RootPlayStore(val target: InstallTarget) : InstallPlan()
-        data class Shizuku(val target: InstallTarget) : InstallPlan()
-        data class ShizukuPlayStore(val target: InstallTarget) : InstallPlan()
+        data object Internal : InstallPlan()
+        data object PlayStore : InstallPlan()
+        data object Root : InstallPlan()
+        data object RootPlayStore : InstallPlan()
+        data object Shizuku : InstallPlan()
+        data object ShizukuPlayStore : InstallPlan()
         data class External(
-            val target: InstallTarget,
             val intent: Intent,
             val sharedFile: File,
             val uri: Uri,
@@ -631,44 +606,11 @@ class InstallerManager(
         ) : InstallPlan()
     }
 
-    enum class InstallTarget(val supportsRoot: Boolean) {
-        PATCHER(true),
-        MANAGER_UPDATE(false)
-    }
-
     fun openShizukuApp(): Boolean = sessionInstaller.launchShizukuApp()
 
     fun shizukuStatus(): SessionInstaller.ShizukuStatus = sessionInstaller.shizukuStatus()
 
     fun requestShizukuPermission(): Boolean = sessionInstaller.requestShizukuPermission()
-
-    /**
-     * Returns a deduplicated list of entries for [target], ensuring [token] is always present
-     * even if it's not in the raw list (e.g. a previously selected external installer).
-     */
-    fun ensureValidEntries(
-        entries: List<Entry>,
-        token: Token,
-        target: InstallTarget
-    ): List<Entry> {
-        val normalized = buildList {
-            val seen = mutableSetOf<Any>()
-            entries.forEach { entry ->
-                val key = when (val t = entry.token) {
-                    is Token.Component -> t.componentName
-                    else -> t
-                }
-                if (seen.add(key)) add(entry)
-            }
-        }
-        val tokenExists = token == Token.Internal ||
-                token == Token.PlayStore ||
-                token.usesRoot ||
-                token == Token.ShizukuPlayStore ||
-                normalized.any { tokensEqual(it.token, token) }
-        return if (tokenExists) normalized
-        else describeEntry(token, target)?.let { normalized + it } ?: normalized
-    }
 }
 
 private fun InstallerManager.Token.describe(): String = when (this) {

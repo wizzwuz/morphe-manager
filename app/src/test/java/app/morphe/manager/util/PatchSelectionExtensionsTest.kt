@@ -6,8 +6,6 @@
 package app.morphe.manager.util
 
 import app.morphe.manager.data.room.apps.installed.SelectionPayload
-import app.morphe.manager.domain.bundles.LocalPatchBundle
-import app.morphe.manager.domain.bundles.PatchBundleSource
 import app.morphe.manager.patcher.patch.CompatiblePackage
 import app.morphe.manager.patcher.patch.Option
 import app.morphe.manager.patcher.patch.PatchBundleInfo
@@ -30,7 +28,6 @@ import app.morphe.patcher.patch.PatchAvailability
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
-import java.io.File
 import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -74,18 +71,6 @@ class PatchSelectionExtensionsTest {
         availabilityResolver = availability
     )
 
-    private fun source(uid: Int): PatchBundleSource = LocalPatchBundle(
-        name = "bundle-$uid",
-        uid = uid,
-        displayName = null,
-        createdAt = null,
-        updatedAt = null,
-        error = null,
-        // Never read: an absent patches.jar simply leaves the source in its missing state
-        directory = File("build/tmp/patch-bundle-$uid"),
-        enabled = true
-    )
-
     private fun payload(vararg bundles: Pair<Int, List<String>>) = SelectionPayload(
         bundles = bundles.map { (uid, patches) ->
             SelectionPayload.BundleSelection(bundleUid = uid, patches = patches)
@@ -100,33 +85,6 @@ class PatchSelectionExtensionsTest {
         ).toPatchSelection()
 
         assertEquals(mapOf(0 to setOf("Patch A", "Patch B")), selection)
-    }
-
-    @Test
-    fun `remapping keeps only bundles that still have a source`() {
-        val (remapped, selection) = payload(
-            0 to listOf("Patch A"),
-            2 to listOf("Patch B"),
-            5 to listOf("Patch C")
-        ).remapAndExtractSelection(listOf(source(0), source(2)))
-
-        assertEquals(listOf(0, 2), remapped.bundles.map { it.bundleUid })
-        assertEquals(
-            mapOf(
-                0 to setOf("Patch A"),
-                2 to setOf("Patch B")
-            ),
-            selection
-        )
-    }
-
-    @Test
-    fun `remapping returns an empty selection when no source matches`() {
-        val (remapped, selection) = payload(5 to listOf("Patch B"))
-            .remapAndExtractSelection(listOf(source(0)))
-
-        assertEquals(emptyList(), remapped.bundles)
-        assertEquals(emptyMap(), selection)
     }
 
     @Test
@@ -461,6 +419,21 @@ class PatchSelectionExtensionsTest {
         val listed = listOf(otherVersion, anyVersion, pinned).listedWith(emptyMap())
 
         assertEquals(listOf(2, 1, 3), listed.map { (bundle, _) -> bundle.uid })
+    }
+
+    @Test
+    fun `a bundle the app is patched from is listed after the leading one and ahead of the rest`() {
+        val most = bundleFor(1, patchFor("A", setOf(LISTED_VERSION)), patchFor("B", setOf(LISTED_VERSION)))
+        val used = bundleFor(2, patchFor("C", null))
+        val leading = bundleFor(3, patchFor("D", null))
+
+        val listed = listOf(most, used, leading).listedWith(
+            selection = emptyMap(),
+            openedWith = mapOf(2 to setOf("C")),
+            leadingBundleUid = 3
+        )
+
+        assertEquals(listOf(3, 2, 1), listed.map { (bundle, _) -> bundle.uid })
     }
 
     @Test

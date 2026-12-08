@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Under the title of the contributors, how many are listed for the period picked -->
+    <plurals name="contributor_count">
+        <item quantity="zero">%s مستخدم</item>
+        <item quantity="one">%s مستخدم</item>
+        <item quantity="two">%s مستخدمين</item>
+        <item quantity="few">%s مستخدم</item>
+        <item quantity="many">%s مستخدمًا</item>
+        <item quantity="other">%s مستخدم</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="zero">%s تعديل</item>
         <item quantity="one">%s تعديل</item>
@@ -7,6 +16,14 @@
         <item quantity="few">%s تعديلات</item>
         <item quantity="many">%s تعديلًا</item>
         <item quantity="other">%s تعديلًا</item>
+    </plurals>
+    <plurals name="universal_patch_count">
+        <item quantity="zero">%s تعديلات شاملة</item>
+        <item quantity="one">%s تعديل شامل</item>
+        <item quantity="two">%s تعديلين شاملين</item>
+        <item quantity="few">%s تعديلات شاملة</item>
+        <item quantity="many">%s تعديلات شاملة</item>
+        <item quantity="other">%s تعديلات شاملة</item>
     </plurals>
     <!-- Subtitle of the open-source licenses page: how many libraries it lists -->
     <plurals name="library_count">
@@ -75,14 +92,6 @@
         <item quantity="few">%s مصدر مخفي. انقر لإظهاره</item>
         <item quantity="many">%s مصدر مخفي. انقر لإظهاره</item>
         <item quantity="other">%s مصدر مخفي. انقر لإظهاره</item>
-    </plurals>
-    <plurals name="sources_search_patch_matches">
-        <item quantity="zero">%s تعديل مطابق</item>
-        <item quantity="one">%s تعديل مطابق</item>
-        <item quantity="two">%s تعديلان مطابقان</item>
-        <item quantity="few">%s تعديلات مطابقة</item>
-        <item quantity="many">%s تعديلًا مطابقًا</item>
-        <item quantity="other">%s تعديل مطابق</item>
     </plurals>
     <plurals name="source_count">
         <item quantity="zero">%s مصدر</item>
@@ -172,13 +181,39 @@
         <item quantity="many">%s تطبيق جاهز للتعديل</item>
         <item quantity="other">%s تطبيق جاهز للتعديل</item>
     </plurals>
+    <!-- Badge on an app of a finished queue and value of the report row on a result: how many warnings the patching logged -->
+    <plurals name="patcher_warning_count">
+        <item quantity="zero">%s تحذيرات</item>
+        <item quantity="one">%s تحذير</item>
+        <item quantity="two">%s تحذيران</item>
+        <item quantity="few">%s تحذيرات</item>
+        <item quantity="many">%s تحذيرًا</item>
+        <item quantity="other">%s تحذيرات</item>
+    </plurals>
+    <!-- Notice on a finished queue: how many of its apps were patched with warnings -->
+    <plurals name="batch_patch_warned_count">
+        <item quantity="zero">%s تطبيقات تم تعديلها مع تحذيرات</item>
+        <item quantity="one">%s تطبيق تم تعديله مع تحذيرات</item>
+        <item quantity="two">%s تطبيق تم تعديله مع تحذيرات</item>
+        <item quantity="few">%s تطبيق تم تعديله مع تحذيرات</item>
+        <item quantity="many">%s تطبيق تم تعديله مع تحذيرات</item>
+        <item quantity="other">%s تطبيق تم تعديله مع تحذيرات</item>
+    </plurals>
+    <plurals name="batch_patch_left_out_count">
+        <item quantity="zero">سيتم استبعاد %s من التطبيقات حتى يتوفر لها ملف APK يمكن التعديل منه</item>
+        <item quantity="one">سيتم استبعاد %s من التطبيقات حتى يتوفر لها ملف APK يمكن التعديل منه</item>
+        <item quantity="two">سيتم استبعاد %s من التطبيقات حتى يتوفر لها ملف APK يمكن التعديل منه</item>
+        <item quantity="few">سيتم استبعاد %s من التطبيقات حتى يتوفر لها ملف APK يمكن التعديل منه</item>
+        <item quantity="many">سيتم استبعاد %s من التطبيقات حتى يتوفر لها ملف APK يمكن التعديل منه</item>
+        <item quantity="other">سيتم استبعاد %s من التطبيقات حتى يتوفر لها ملف APK يمكن التعديل منه</item>
+    </plurals>
     <plurals name="batch_queue_pending_count">
-        <item quantity="zero">%s تطبيق في قائمة الانتظار للتعديل</item>
-        <item quantity="one">%s تطبيق جاهز للتعديل</item>
-        <item quantity="two">%s تطبيقين جاهزين للتعديل</item>
-        <item quantity="few">%s تطبيقات جاهزة للتعديل</item>
-        <item quantity="many">%s تطبيق جاهز للتعديل</item>
-        <item quantity="other">%s تطبيقًا جاهزًا للتعديل</item>
+        <item quantity="zero">%s تطبيقات في قائمة الانتظار</item>
+        <item quantity="one">%s تطبيق في قائمة الانتظار</item>
+        <item quantity="two">%s تطبيقين في قائمة الانتظار</item>
+        <item quantity="few">%s تطبيقات في قائمة الانتظار</item>
+        <item quantity="many">%s تطبيقًا في قائمة الانتظار</item>
+        <item quantity="other">%s تطبيق في قائمة الانتظار</item>
     </plurals>
     <plurals name="home_alerts_snoozed_count">
         <item quantity="zero">%s إشعارات مخفية، انقر لعرضها</item>
@@ -189,12 +224,21 @@
         <item quantity="other">%s إشعارات مخفية، انقر لعرضها</item>
     </plurals>
     <plurals name="repatch_available_count">
-        <item quantity="zero">%s تطبيق يمكن إعادة تعديله</item>
-        <item quantity="one">%s تطبيق يمكن إعادة تعديله</item>
-        <item quantity="two">%s تطبيق يمكن إعادة تعديله</item>
-        <item quantity="few">%s تطبيق يمكن إعادة تعديله</item>
-        <item quantity="many">%s تطبيقات يمكن إعادة تعديلها</item>
-        <item quantity="other">%s تطبيق يمكن إعادة تعديله</item>
+        <item quantity="zero">%s تطبيق يمكن تحديثه</item>
+        <item quantity="one">%s تطبيق يمكن تحديثه</item>
+        <item quantity="two">%s تطبيقين يمكن تحديثهما</item>
+        <item quantity="few">%s تطبيقات يمكن تحديثها</item>
+        <item quantity="many">%s تطبيقًا يمكن تحديثها</item>
+        <item quantity="other">%s تطبيقات يمكن تحديثها</item>
+    </plurals>
+    <!-- Shown beside a waiting queue, counting the apps not in it yet -->
+    <plurals name="repatch_available_more_count">
+        <item quantity="zero">يمكن تحديث %s تطبيقات أخرى</item>
+        <item quantity="one">يمكن تحديث %s تطبيق إضافي</item>
+        <item quantity="two">يمكن تحديث %s تطبيقين آخرين</item>
+        <item quantity="few">يمكن تحديث %s تطبيقات أخرى</item>
+        <item quantity="many">يمكن تحديث %s تطبيقاً آخر</item>
+        <item quantity="other">يمكن تحديث %s تطبيقات أخرى</item>
     </plurals>
     <plurals name="batch_skipped_summary">
         <item quantity="zero">تم تخطي %s تطبيق</item>
@@ -203,6 +247,14 @@
         <item quantity="few">تم تخطي %s تطبيق</item>
         <item quantity="many">تم تخطي %s تطبيق</item>
         <item quantity="other">تم تخطي %s تطبيق</item>
+    </plurals>
+    <plurals name="settings_system_import_skipped_sources">
+        <item quantity="zero">تم الاستيراد، باستثناء اختيارات %s من المصادر التي لم تُضف إلى هذا الجهاز</item>
+        <item quantity="one">تم الاستيراد، باستثناء اختيارات %s مصدر واحد لم يُضف إلى هذا الجهاز</item>
+        <item quantity="two">تم الاستيراد، باستثناء اختيارات %s مصدرين لم يُضافا إلى هذا الجهاز</item>
+        <item quantity="few">تم الاستيراد، باستثناء اختيارات %s من المصادر التي لم تُضف إلى هذا الجهاز</item>
+        <item quantity="many">تم الاستيراد، باستثناء اختيارات %s من المصادر التي لم تُضف إلى هذا الجهاز</item>
+        <item quantity="other">تم الاستيراد، باستثناء اختيارات %s من المصادر التي لم تُضف إلى هذا الجهاز</item>
     </plurals>
     <plurals name="home_app_info_repatch_cleaned_invalid_data">
         <item quantity="zero">تمت إزالة %s تعديل قديم من التحديد المحفوظ</item>

@@ -1,8 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Under the title of the contributors, how many are listed for the period picked -->
+    <plurals name="contributor_count">
+        <item quantity="one">%s gebruiker</item>
+        <item quantity="other">%s gebruikers</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="one">%s patch</item>
         <item quantity="other">%s patches</item>
+    </plurals>
+    <plurals name="universal_patch_count">
+        <item quantity="one">%s universele patch</item>
+        <item quantity="other">%s universele patches</item>
     </plurals>
     <!-- Subtitle of the open-source licenses page: how many libraries it lists -->
     <plurals name="library_count">
@@ -39,10 +48,6 @@
     <plurals name="expert_mode_hidden_sources_notice">
         <item quantity="one">%s bron verborgen. Tik om te tonen</item>
         <item quantity="other">%s bronnen verborgen. Tik om te tonen</item>
-    </plurals>
-    <plurals name="sources_search_patch_matches">
-        <item quantity="one">%s overeenkomende patch</item>
-        <item quantity="other">%s overeenkomende patches</item>
     </plurals>
     <plurals name="source_count">
         <item quantity="one">%s bron</item>
@@ -88,21 +93,44 @@
         <item quantity="one">%s app klaar om te patchen</item>
         <item quantity="other">%s apps klaar om te patchen</item>
     </plurals>
+    <!-- Badge on an app of a finished queue and value of the report row on a result: how many warnings the patching logged -->
+    <plurals name="patcher_warning_count">
+        <item quantity="one">%s waarschuwing</item>
+        <item quantity="other">%s waarschuwingen</item>
+    </plurals>
+    <!-- Notice on a finished queue: how many of its apps were patched with warnings -->
+    <plurals name="batch_patch_warned_count">
+        <item quantity="one">%s app is gepatched met waarschuwingen</item>
+        <item quantity="other">%s apps zijn gepatched met waarschuwingen</item>
+    </plurals>
+    <plurals name="batch_patch_left_out_count">
+        <item quantity="one">%s app wordt overgeslagen tot er een APK is waarmee deze kan worden gepatcht</item>
+        <item quantity="other">%s apps worden overgeslagen tot er een APK is waarmee ze kunnen worden gepatcht</item>
+    </plurals>
     <plurals name="batch_queue_pending_count">
-        <item quantity="one">%s app in de wachtrij voor patchen</item>
-        <item quantity="other">%s apps in de wachtrij voor patchen</item>
+        <item quantity="one">%s app in de wachtrij</item>
+        <item quantity="other">%s apps in de wachtrij</item>
     </plurals>
     <plurals name="home_alerts_snoozed_count">
         <item quantity="one">%s verborgen melding, tik om deze te tonen</item>
         <item quantity="other">%s verborgen meldingen, tik om ze te tonen</item>
     </plurals>
     <plurals name="repatch_available_count">
-        <item quantity="one">%s app kan opnieuw worden gepatcht</item>
-        <item quantity="other">%s apps kunnen opnieuw worden gepatcht</item>
+        <item quantity="one">%s app kan worden bijgewerkt</item>
+        <item quantity="other">%s apps kunnen worden bijgewerkt</item>
+    </plurals>
+    <!-- Shown beside a waiting queue, counting the apps not in it yet -->
+    <plurals name="repatch_available_more_count">
+        <item quantity="one">nog %s app kan worden bijgewerkt</item>
+        <item quantity="other">nog %s apps kunnen worden bijgewerkt</item>
     </plurals>
     <plurals name="batch_skipped_summary">
         <item quantity="one">%s app overgeslagen</item>
         <item quantity="other">%s apps overgeslagen</item>
+    </plurals>
+    <plurals name="settings_system_import_skipped_sources">
+        <item quantity="one">Geïmporteerd, behalve de selecties van %s bron die niet op dit apparaat is toegevoegd</item>
+        <item quantity="other">Geïmporteerd, behalve de selecties van %s bronnen die niet op dit apparaat zijn toegevoegd</item>
     </plurals>
     <plurals name="home_app_info_repatch_cleaned_invalid_data">
         <item quantity="one">%s verouderde patch uit opgeslagen selectie verwijderd</item>

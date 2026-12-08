@@ -11,13 +11,16 @@ import app.morphe.manager.domain.manager.PreferencesManager
 import app.morphe.manager.domain.repository.PatchBundleRepository
 import app.morphe.manager.domain.repository.SourceMuteRepository
 import app.morphe.manager.patcher.patch.PatchBundleInfo
+import app.morphe.manager.patcher.patch.splitsBuildsOf
 import app.morphe.manager.util.AppCoroutineScope
-import app.morphe.manager.util.compareVersions
+import app.morphe.patcher.apk.Abi
 import app.morphe.patcher.patch.AppTarget
+import app.morphe.patcher.patch.FormFactor
+import app.morphe.patcher.patch.SupportedAbi
+import app.morphe.patcher.patch.compareVersions
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 
 /**
@@ -28,11 +31,39 @@ data class BundledAppTarget(
     val target: AppTarget,
     val bundleUid: Int,
     val bundleName: String,
-    /** Allowed build codes for this version, sourced from the patch bundle. Null means no constraint. */
-    val buildCodes: Set<Int>? = null,
+    /**
+     * Device form factor of the build this version is for. Null when the bundle does not say,
+     * which covers every build, as does a version the bundle names for several builds.
+     */
+    val formFactor: FormFactor? = null,
+    /** Whether the source tells builds of the app apart, see [splitsBuildsOf]. */
+    val splitsBuilds: Boolean = false,
     /** Whether the source this version comes from is set to use experimental app versions. */
-    val experimentalEnabled: Boolean = false
-)
+    val experimentalEnabled: Boolean = false,
+    /** How many patches the source has for this app, universal ones aside. */
+    val patchCount: Int = 0
+) {
+    /** Allowed build codes for this version, sourced from the patch bundle. Null means no constraint. */
+    val buildCodes: Set<Int>? get() = target.versionCodes?.values?.toSet()?.ifEmpty { null }
+
+    /** Build code of this version for each ABI, as the patch bundle declares it. Null when it declares none. */
+    val abiBuildCodes: Map<SupportedAbi, Int>? get() = target.versionCodes?.ifEmpty { null }
+
+    /**
+     * The build of this version for the most preferred of [abis] the bundle declares one for, or
+     * null when it declares none. A device whose first ABI has no declared build still gets the
+     * one it would fall back to.
+     */
+    fun abiBuild(abis: Array<String>): AbiBuild? {
+        val codes = abiBuildCodes ?: return null
+        return abis.firstNotNullOfOrNull { abi ->
+            Abi.supportedAbiOf(abi)?.let(codes::get)?.let { AbiBuild(abi, it) }
+        }
+    }
+}
+
+/** A build code of an app version and the ABI it is declared for, as Android names that ABI. */
+data class AbiBuild(val abi: String, val versionCode: Int)
 
 /**
  * Whether an APK of [version] is something these targets can be patched at, down to the build
@@ -42,10 +73,7 @@ data class BundledAppTarget(
  * is being asked of the APK, so anything passes.
  */
 fun List<BundledAppTarget>.patchableAt(version: String, versionCode: Long?): Boolean =
-    isEmpty() || any { entry ->
-        entry.target.version == null || (entry.target.version == version &&
-            (entry.buildCodes == null || versionCode == null || versionCode.toInt() in entry.buildCodes))
-    }
+    isEmpty() || any { it.target.supports(version, versionCode) }
 
 /**
  * The installed APK as a source these targets accept, or null when they do not: the version it
@@ -54,6 +82,15 @@ fun List<BundledAppTarget>.patchableAt(version: String, versionCode: Long?): Boo
  */
 fun InstalledApkInfo?.patchableBy(targets: List<BundledAppTarget>): InstalledApkInfo? =
     this?.takeIf { targets.patchableAt(it.version, it.versionCode) }
+
+/**
+ * Whether [version] is newer than every version these targets name, which is how far behind the
+ * app the patches have fallen. A target carrying no version takes any, so nothing is past it.
+ */
+fun List<BundledAppTarget>.isPastEveryTarget(version: String): Boolean =
+    isNotEmpty() && all { entry ->
+        entry.target.version?.let { compareVersions(version, it) > 0 } == true
+    }
 
 /**
  * Versions any source marks experimental. The single definition every experimental badge and
@@ -97,6 +134,13 @@ fun List<BundledAppTarget>.recommended(): AppTarget? = recommendedEntry()?.targe
  */
 fun List<BundledAppTarget>.supportedFor(patchedFrom: Set<Int>): AppTarget? =
     filter { it.bundleUid in patchedFrom }.ifEmpty { this }.recommended()
+
+/**
+ * The targets an APK built for [formFactor] is measured against, kept the way patches are narrowed
+ * to a build. Null, for an APK that was not read or could not be, keeps them all.
+ */
+fun List<BundledAppTarget>.forBuild(formFactor: FormFactor?): List<BundledAppTarget> =
+    if (formFactor == null) this else filter { !it.splitsBuilds || formFactor.isCoveredBy(it.formFactor) }
 
 /** [recommended] together with the source suggesting it, for a pick that has to name one. */
 fun List<BundledAppTarget>.recommendedEntry(): BundledAppTarget? =
@@ -184,16 +228,6 @@ class AppVersionCatalog(
             .filterValues { it.isNotEmpty() }
     }.shareIn(scope, SharingStarted.Eagerly, replay = 1)
 
-    /** The single version to offer per package. */
-    val recommendedVersions: Flow<Map<String, AppTarget>> =
-        compatibleVersions.map { versionData ->
-            buildMap {
-                versionData.forEach { (packageName, bundledTargets) ->
-                    bundledTargets.recommended()?.let { put(packageName, it) }
-                }
-            }
-        }.shareIn(scope, SharingStarted.Eagerly, replay = 1)
-
     private fun extract(
         bundleInfo: Map<Int, PatchBundleInfo>,
         bundleNames: Map<Int, String>,
@@ -202,11 +236,14 @@ class AppVersionCatalog(
     ): Map<String, List<BundledAppTarget>> {
         // packageName → bundleUid → version → AppTarget
         val targetsByPackage = mutableMapOf<String, MutableMap<Int, MutableMap<String, AppTarget>>>()
-        // packageName → bundleUid → version → build codes (parallel to targetsByPackage)
-        val codesByPackage = mutableMapOf<String, MutableMap<Int, MutableMap<String, Set<Int>>>>()
+        // packageName → bundleUid → version → the build it is for, null once several name it
+        val versionBuilds = mutableMapOf<String, MutableMap<Int, MutableMap<String, FormFactor?>>>()
+        // bundleUid → packageName → patches
+        val patchCounts = mutableMapOf<Int, Map<String, Int>>()
 
         bundleInfo.forEach { (bundleUid, info) ->
             if (bundleUid !in sourceOrder) return@forEach
+            patchCounts[bundleUid] = info.patchCountsByApp()
 
             info.patches.forEach { patch ->
                 patch.compatiblePackages?.forEach { pkg ->
@@ -214,23 +251,23 @@ class AppVersionCatalog(
                     val bundleMap = targetsByPackage
                         .getOrPut(packageName) { mutableMapOf() }
                         .getOrPut(bundleUid) { mutableMapOf() }
-                    val codesMap = codesByPackage
+                    val builds = versionBuilds
                         .getOrPut(packageName) { mutableMapOf() }
                         .getOrPut(bundleUid) { mutableMapOf() }
 
                     pkg.versions?.forEach { version ->
+                        // A version named for several builds covers them all
+                        builds[version] = pkg.formFactor?.takeIf { version !in builds || builds[version] == it }
                         val isExperimental = pkg.experimentalVersions?.contains(version) == true
                         // If a version appears in multiple patches of the same bundle, prefer stable
                         if (version !in bundleMap || !isExperimental) {
                             bundleMap[version] = AppTarget(
                                 version = version,
+                                versionCodes = pkg.abiVersionCodes?.get(version),
                                 isExperimental = isExperimental,
                                 description = pkg.versionDescriptions?.get(version),
                                 minSdk = pkg.versionMinSdks?.get(version),
                             )
-                            pkg.versionCodes?.get(version)?.takeIf { it.isNotEmpty() }?.let {
-                                codesMap[version] = it.toSet()
-                            }
                         }
                     }
                 }
@@ -243,7 +280,9 @@ class AppVersionCatalog(
                 byBundle.entries
                     .sortedBy { sourceOrder[it.key] }
                     .flatMap { (uid, versionMap) ->
-                        val codesForBundle = codesByPackage[packageName]?.get(uid)
+                        val builds = versionBuilds[packageName]?.get(uid).orEmpty()
+                        val splitsBuilds = bundleInfo[uid]?.patches?.splitsBuildsOf(packageName) == true
+                        val patchCount = patchCounts[uid]?.get(packageName) ?: 0
                         versionMap.values
                             .sortedDescending()
                             .map { target ->
@@ -251,8 +290,10 @@ class AppVersionCatalog(
                                     target = target,
                                     bundleUid = uid,
                                     bundleName = bundleNames[uid] ?: "Bundle $uid",
-                                    buildCodes = target.version?.let { codesForBundle?.get(it) },
-                                    experimentalEnabled = uid.toString() in experimentalEnabledUids
+                                    formFactor = target.version?.let(builds::get),
+                                    splitsBuilds = splitsBuilds,
+                                    experimentalEnabled = uid.toString() in experimentalEnabledUids,
+                                    patchCount = patchCount
                                 )
                             }
                     }

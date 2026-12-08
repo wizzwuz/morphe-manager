@@ -13,7 +13,9 @@ package app.morphe.manager.ui.viewmodel
 import android.app.Application
 import android.net.Uri
 import android.os.Build
+import android.os.Process
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +24,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.morphe.manager.BuildConfig
 import app.morphe.manager.R
+import app.morphe.manager.domain.backup.AutoBackup
+import app.morphe.manager.domain.backup.SettingsExporter
+import app.morphe.manager.domain.backup.SettingsExporter.Companion.json
+import app.morphe.manager.domain.backup.SettingsExporter.Companion.settingsJson
 import app.morphe.manager.domain.manager.HomeAppButtonPreferences
 import app.morphe.manager.domain.manager.KeystoreManager
 import app.morphe.manager.domain.manager.PreferencesManager
@@ -35,6 +41,7 @@ import app.morphe.manager.domain.repository.SourceMuteRepository
 import app.morphe.manager.domain.repository.StoredSelectionSet
 import app.morphe.manager.ui.screen.shared.UserMessages
 import app.morphe.manager.util.*
+import app.morphe.manager.worker.ScheduleInterval
 import app.morphe.patcher.apk.ApkSigner
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.CancellationException
@@ -43,7 +50,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
 import java.io.BufferedWriter
@@ -51,7 +57,9 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.io.path.deleteExisting
@@ -157,7 +165,9 @@ class ImportExportViewModel(
     private val sourceMuteRepository: SourceMuteRepository,
     private val patchOptionsRepository: PatchOptionsRepository,
     private val selectionSetRepository: SelectionSetRepository,
-    private val patchBundleRepository: PatchBundleRepository
+    private val patchBundleRepository: PatchBundleRepository,
+    private val settingsExporter: SettingsExporter,
+    private val autoBackup: AutoBackup
 ) : ViewModel() {
     private val contentResolver = app.contentResolver
 
@@ -275,28 +285,12 @@ class ImportExportViewModel(
 
             // After the sources, so selections made against a source the backup brought back
             // find it in place
-            if (SettingsSection.PATCH_SELECTIONS in sections) {
-                exportFile.selections?.let { importSelectionBundles(it.bundles, it.sets, mode) }
-            }
+            val skipped = if (SettingsSection.PATCH_SELECTIONS in sections) {
+                exportFile.selections?.let { importSelectionBundles(it.bundles, it.sets, mode) } ?: 0
+            } else 0
 
-            messages.show(R.string.settings_system_import_manager_settings_success)
+            showImported(R.string.settings_system_import_manager_settings_success, skipped)
         }
-    }
-
-    /** Everything a settings backup holds, cut down to [settingsSections]. */
-    private suspend fun managerSettingsExportFile(): ManagerSettingsExportFile {
-        val sections = settingsSections
-        val snapshot = preferencesManager.exportSettings()
-        val bundles = withContext(Dispatchers.IO) { patchBundleRepository.exportCustomBundles() }
-        val homeAppButtons = homeAppButtonPreferences.exportState()
-        return ManagerSettingsExportFile(
-            settings = snapshot.copy(
-                appLanguage = AppLocale.selected.value,
-                customBundles = bundles.ifEmpty { null },
-                homeAppButtons = homeAppButtons
-            ).restrictedTo(sections),
-            selections = if (SettingsSection.PATCH_SELECTIONS in sections) allSelectionsExportFile() else null
-        )
     }
 
     fun exportManagerSettings(target: Uri) = viewModelScope.launch {
@@ -304,7 +298,7 @@ class ImportExportViewModel(
             R.string.settings_system_export_manager_settings_fail,
             "Failed to export manager settings"
         ) {
-            val exportFile = managerSettingsExportFile()
+            val exportFile = settingsExporter.managerSettings(settingsSections)
             withContext(Dispatchers.IO) {
                 contentResolver.openOutputStream(target, "wt")!!.use { output ->
                     settingsJson.encodeToStream(exportFile, output)
@@ -314,6 +308,25 @@ class ImportExportViewModel(
             messages.show(R.string.settings_system_export_manager_settings_success)
         }
     }
+
+    /** Starts automatic backups into [folder], just picked by the user, see [AutoBackup.enable]. */
+    fun enableAutoBackup(folder: Uri) = viewModelScope.launch {
+        messages.reportingFailure(R.string.settings_system_auto_backup_folder_failed, "Failed to use the backup folder") {
+            reportBackup(autoBackup.enable(folder))
+        }
+    }
+
+    fun disableAutoBackup() = viewModelScope.launch { autoBackup.disable() }
+
+    fun backUpNow() = viewModelScope.launch { reportBackup(autoBackup.backUpNow()) }
+
+    private fun reportBackup(saved: Boolean) = messages.show(
+        if (saved) R.string.settings_system_auto_backup_saved else R.string.settings_system_auto_backup_failed
+    )
+
+    fun setAutoBackupInterval(interval: ScheduleInterval) = viewModelScope.launch { autoBackup.setInterval(interval) }
+
+    fun setAutoBackupSigningKey(include: Boolean) = viewModelScope.launch { autoBackup.setIncludesSigningKey(include) }
 
     /**
      * Export patch selections and options for a specific package+bundle combination.
@@ -374,7 +387,7 @@ class ImportExportViewModel(
      */
     fun exportAllSelections(target: Uri) = viewModelScope.launch {
         messages.reportingFailure(R.string.settings_system_export_source_data_fail, "Failed to export selections") {
-            val exportFile = allSelectionsExportFile()
+            val exportFile = settingsExporter.allSelections()
 
             withContext(Dispatchers.IO) {
                 contentResolver.openOutputStream(target, "wt")!!.use { output ->
@@ -384,64 +397,6 @@ class ImportExportViewModel(
 
             messages.show(R.string.settings_system_export_source_data_success)
         }
-    }
-
-    /** Every source's patch selections, options and kept apps, and every set, as one export. */
-    private suspend fun allSelectionsExportFile(): AllSelectionsExportFile {
-        val exportDate = DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(LocalDateTime.now())
-
-        val bundles = withContext(Dispatchers.IO) {
-            // A source can be one an app is kept from without anything ever being selected
-            // from it, and that decision is worth restoring on its own
-            val packagesByBundle = (
-                    patchSelectionRepository.getAllBundleUids() +
-                            sourceMuteRepository.getAllBundleUids()
-                    ).distinct()
-
-            packagesByBundle.map { bundleUid ->
-                val selections = patchSelectionRepository.exportAllForBundle(bundleUid)
-                val options = buildMap {
-                    selections.keys.forEach { packageName ->
-                        val rawOptions = patchOptionsRepository.exportOptionsForBundle(packageName, bundleUid)
-                        if (rawOptions.isNotEmpty()) put(packageName, rawOptions)
-                    }
-                }
-                PatchBundleDataExportFile(
-                    bundleUid = bundleUid,
-                    bundleName = patchBundleRepository.getNameForUid(bundleUid),
-                    bundleSource = patchBundleRepository.getEndpointForUid(bundleUid),
-                    exportDate = exportDate,
-                    selections = selections,
-                    options = options.ifEmpty { null },
-                    mutedPackages = sourceMuteRepository.exportForBundle(bundleUid).ifEmpty { null },
-                    knownApps = sourceMuteRepository.exportKnownApps(bundleUid)
-                )
-            }.filter { it.selections.isNotEmpty() || it.mutedPackages != null || it.knownApps != null }
-        }
-
-        val sets = withContext(Dispatchers.IO) {
-            selectionSetRepository.exportAll().map { set ->
-                SelectionSetExportFile(
-                    packageName = set.packageName,
-                    name = set.name,
-                    sources = (set.patches.keys + set.options.keys).map { bundleUid ->
-                        SelectionSetSourceExport(
-                            bundleUid = bundleUid,
-                            bundleSource = patchBundleRepository.getEndpointForUid(bundleUid),
-                            patches = set.patches[bundleUid].orEmpty(),
-                            options = set.options[bundleUid]
-                        )
-                    }
-                )
-            }
-        }
-
-        return AllSelectionsExportFile(
-            exportDate = exportDate,
-            bundles = bundles,
-            // Written even when empty, so a backup restored in Replace mode clears the sets it lacks
-            sets = sets
-        )
     }
 
     /**
@@ -484,30 +439,51 @@ class ImportExportViewModel(
                 }
             }
 
-            importSelectionBundles(bundleFiles, sets, mode)
+            val skipped = importSelectionBundles(bundleFiles, sets, mode)
 
-            messages.show(R.string.settings_system_import_source_data_success)
+            showImported(R.string.settings_system_import_source_data_success, skipped)
         }
+    }
+
+    /** [success], unless selections of [skipped] sources this device lacks could not be taken. */
+    private fun showImported(@StringRes success: Int, skipped: Int) {
+        if (skipped == 0) return messages.show(success)
+        messages.show(
+            app.resources.getQuantityString(
+                R.plurals.settings_system_import_skipped_sources,
+                skipped,
+                skipped.toString()
+            )
+        )
     }
 
     /**
      * Applies exported selections and [sets] onto this device's sources, the way
      * [importAllSelections] describes for [mode]. Null [sets], from a backup older than sets, leave
      * the sets on the device alone.
+     *
+     * @return How many sources the selections name that this device does not have, whose
+     *   selections were left out.
      */
     private suspend fun importSelectionBundles(
         bundleFiles: List<PatchBundleDataExportFile>,
         sets: List<SelectionSetExportFile>?,
         mode: PatchBundleRepository.ImportMode
-    ) {
-        withContext(Dispatchers.IO) {
+    ): Int {
+        // The sources are matched against what is loaded, so an import made right at launch
+        // would otherwise find none of them
+        patchBundleRepository.awaitReady()
+
+        return withContext(Dispatchers.IO) {
             // Remap exported UIDs to current-device UIDs. Bundle UIDs are randomly generated
             // per device so the raw exported value only matches on the origin device
             val remapped = bundleFiles.map { file -> file to localUid(file.bundleUid, file.bundleSource) }
-            val incomingUids = remapped
-                .map { it.second }
-                .filter { patchBundleRepository.isUidLoaded(it) }
-                .toSet()
+            // Only sources this device has can take rows, as the selection tables refer to them
+            val (present, missing) = remapped.partition { (_, uid) -> patchBundleRepository.isUidLoaded(uid) }
+            val incomingUids = present.mapTo(mutableSetOf()) { (_, uid) -> uid }
+            missing.forEach { (file) ->
+                Log.w(LOG_TAG, "Selections of a missing source not imported: ${file.bundleName} (${file.bundleSource})")
+            }
 
             // Replace mode: clear selections/options for bundles that currently have data
             // but are not represented in the backup
@@ -523,11 +499,7 @@ class ImportExportViewModel(
                 }
             }
 
-            remapped.forEach { (exportFile, bundleUid) ->
-                // Skip if the bundle is not loaded - inserting with an unknown UID would
-                // violate the patch_selections FK constraint on patch_bundles.uid
-                if (!patchBundleRepository.isUidLoaded(bundleUid)) return@forEach
-
+            present.forEach { (exportFile, bundleUid) ->
                 when (mode) {
                     PatchBundleRepository.ImportMode.Replace -> {
                         // Full per-bundle replace: reset first, then load from backup
@@ -571,6 +543,7 @@ class ImportExportViewModel(
             }
 
             if (sets != null) importSets(sets, mode)
+            missing.size
         }
     }
 
@@ -625,6 +598,7 @@ class ImportExportViewModel(
         writer.write("=== Morphe Manager Debug Log ===\n")
         writer.write("Date       : ${LocalDateTime.now()}\n")
         writer.write("Version    : ${BuildConfig.VERSION_NAME}\n")
+        writer.write("App mode   : ${if (Process.is64Bit()) "64-bit" else "32-bit"} (${app.processAbi() ?: "unknown ABI"})\n")
 
         writer.write("\n--- Device ---\n")
         writer.write("Model      : ${Build.MANUFACTURER} ${Build.MODEL}\n")
@@ -662,10 +636,23 @@ class ImportExportViewModel(
         // Read without asking, as su would raise the root prompt and wait for it unanswered
         writer.write("Root access: ${Shell.isAppGrantedRoot() ?: "not checked"}\n")
 
+        // A process the system killed logs nothing of its own end, so the system's record is the only trace
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            writer.write("\n--- Process exits ---\n")
+            val exits = app.processExits(DEBUG_LOG_PROCESS_EXITS)
+            if (exits.isEmpty()) writer.write("None recorded\n")
+            exits.forEach { exit ->
+                val time = Instant.ofEpochMilli(exit.timestamp).atZone(ZoneId.systemDefault()).toLocalDateTime()
+                writer.write("$time ${exit.processName} (pid ${exit.pid}): ${exit.describe()}\n")
+            }
+        }
+
         writer.write("\n=== Logcat ===\n\n")
 
-        // Filter logs by current process UID to include only Morphe Manager logs
-        val logcat = ProcessBuilder("logcat", "-d", "--uid=${app.applicationInfo.uid}")
+        // Filter logs by current process UID to include only Morphe Manager logs. Logcat before
+        // Android 11 has no such filter and refuses the whole call, but shows an app only its own logs anyway
+        val uidFilter = "--uid=${app.applicationInfo.uid}".takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.R }
+        val logcat = ProcessBuilder(listOfNotNull("logcat", "-d", uidFilter))
             .redirectErrorStream(true)
             .start()
         logcat.inputStream.bufferedReader().useLines { lines -> lines.forEach { writer.write("$it\n") } }
@@ -682,7 +669,7 @@ class ImportExportViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(tag, "Got exception while exporting logs", e)
+            Log.e(LOG_TAG, "Got exception while exporting logs", e)
             messages.show(R.string.settings_system_export_debug_logs_export_failed)
             return@launch
         }
@@ -699,20 +686,10 @@ class ImportExportViewModel(
     }
 
     companion object {
-        // Reusable JSON instances to avoid redundant creation. Both are internal so the export
-        // format stays under test instead of the tests rebuilding their own configuration
-        internal val json = Json {
-            ignoreUnknownKeys = true
-            prettyPrint = true // Make exports human-readable
-        }
-
-        /**
-         * Settings exports omit unset fields instead of writing a wall of nulls. Every field in
-         * that file has a default, so older manager versions still read the trimmed form.
-         */
-        internal val settingsJson = Json(json) { explicitNulls = false }
-
         private val knownPasswords = arrayOf("Morphe", "s3cur3p@ssw0rd")
         private val aliases = arrayOf(KeystoreManager.DEFAULT, "alias", "Morphe Key")
+
+        // Enough for the end of a run and the restart that followed it, with the run before for comparison
+        private const val DEBUG_LOG_PROCESS_EXITS = 6
     }
 }

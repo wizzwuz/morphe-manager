@@ -18,20 +18,25 @@ import app.morphe.manager.domain.installer.InstallerManager
 import app.morphe.manager.domain.installer.SessionInstaller
 import app.morphe.manager.domain.manager.PreferencesManager
 import app.morphe.manager.domain.repository.*
+import app.morphe.manager.domain.selection.SavedPatchConfiguration
 import app.morphe.manager.domain.worker.WorkerRepository
+import app.morphe.manager.notification.OngoingContent
 import app.morphe.manager.notification.PatchingNotifications
-import app.morphe.manager.patcher.patch.PatchSourceRef
 import app.morphe.manager.patcher.split.SplitApkPreparer
 import app.morphe.manager.patcher.worker.PatcherWorker
-import app.morphe.manager.service.ForegroundHoldService
+import app.morphe.manager.service.ForegroundWork
 import app.morphe.manager.ui.model.PatchRunProgress
 import app.morphe.manager.ui.model.SelectedApp
+import app.morphe.manager.ui.model.builtConfigurationKey
+import app.morphe.manager.util.ApkExportData
 import app.morphe.manager.util.AppCoroutineScope
 import app.morphe.manager.util.CompletionSound
 import app.morphe.manager.util.Options
 import app.morphe.manager.util.PM
 import app.morphe.manager.util.PatchSelection
 import app.morphe.manager.util.PatchSelectionUtils.sanitizeForPatcher
+import app.morphe.manager.util.exportData
+import app.morphe.patcher.apk.SplitArchive
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.Json
@@ -57,15 +62,15 @@ class BatchPatchCoordinator(
     private val resolver: BatchPlanResolver,
     private val workerRepository: WorkerRepository,
     private val patchBundleRepository: PatchBundleRepository,
-    private val patchSelectionRepository: PatchSelectionRepository,
-    private val patchOptionsRepository: PatchOptionsRepository,
+    private val savedConfiguration: SavedPatchConfiguration,
     private val installedAppRepository: InstalledAppRepository,
     private val originalApkRepository: OriginalApkRepository,
     private val sourceMuteRepository: SourceMuteRepository,
     private val installerManager: InstallerManager,
     private val sessionInstaller: SessionInstaller,
     private val json: Json,
-    private val scope: AppCoroutineScope
+    private val scope: AppCoroutineScope,
+    private val foregroundWork: ForegroundWork
 ) {
     private val workManager = WorkManager.getInstance(app)
 
@@ -77,7 +82,7 @@ class BatchPatchCoordinator(
 
     // Keeps the queue in the foreground between the workers of its apps
     @Volatile
-    private var foregroundHold: ForegroundHoldService.Hold? = null
+    private var foregroundHold: ForegroundWork.Hold? = null
 
     // The latest re-resolve per item, so an older one finishing last cannot undo the user's newer pick
     private val resolveJobs = ConcurrentHashMap<String, Job>()
@@ -244,6 +249,18 @@ class BatchPatchCoordinator(
     fun attachApk(itemId: String, file: File) =
         reresolveItem(itemId) { item -> resolver.reattach(item, file) }
 
+    /**
+     * Re-resolves one item against an APK fetched for it without the user picking the file. An app
+     * that had an APK already keeps it where the fetched one leaves nothing to patch, since the user
+     * never chose to give up the one that worked.
+     */
+    fun attachFetchedApk(itemId: String, file: File) =
+        reresolveItem(itemId) { item ->
+            val attached = resolver.reattach(item, file)
+            val usable = attached.state == BatchItemState.READY || attached.state == BatchItemState.NO_SELECTION
+            if (usable || item.source == null) attached else item.also { file.delete() }
+        }
+
     /** Re-resolves one item against the APK the user picked, saved original or installed app. */
     fun useSource(itemId: String, preferInstalled: Boolean) =
         reresolveItem(itemId) { item -> resolver.useSource(item, preferInstalled) }
@@ -375,11 +392,11 @@ class BatchPatchCoordinator(
         if (current.runnable.isEmpty()) return
 
         runJob?.cancel()
+        // A run canceled before it started never gets to close its own
+        foregroundHold?.close()
         // Taken while the app is still on screen, the last moment the system grants it
-        val hold = ForegroundHoldService.Hold(
-            app,
-            app.getText(R.string.batch_patch_title),
-            app.getText(R.string.patcher_notification_text)
+        val hold = foregroundWork.hold(
+            OngoingContent(app.getText(R.string.batch_patch_title), app.getText(R.string.patcher_notification_text))
         ).also { foregroundHold = it }
         runJob = scope.launch {
             _state.update { it.copy(phase = BatchPhase.RUNNING) }
@@ -392,12 +409,13 @@ class BatchPatchCoordinator(
                 withContext(NonCancellable) {
                     activeWorkId = null
                     installUnattendedIfRequested()
-                    hold.release()
+                    hold.close()
                     _state.update {
                         it.copy(
                             phase = BatchPhase.FINISHED,
                             activeIndex = null,
                             activeRun = null,
+                            preparingNext = false,
                             finishedInForeground = ManagerApplication.isInForeground
                         )
                     }
@@ -412,9 +430,11 @@ class BatchPatchCoordinator(
         activeWorkId?.let(workManager::cancelWorkById)
         runJob?.cancel()
         runJob = null
-        foregroundHold?.release()
+        foregroundHold?.close()
         markRemainingCancelled()
-        _state.update { it.copy(phase = BatchPhase.FINISHED, activeIndex = null, activeRun = null) }
+        _state.update {
+            it.copy(phase = BatchPhase.FINISHED, activeIndex = null, activeRun = null, preparingNext = false)
+        }
     }
 
     /**
@@ -486,10 +506,10 @@ class BatchPatchCoordinator(
      * installs it through the interactive installer.
      */
     private suspend fun installPatchedUnattended(items: List<BatchPatchItem>) {
-        val token = installerManager.getPrimaryToken()
+        val token = installerManager.getPreferredToken()
         val asPlayStore = token == InstallerManager.Token.ShizukuPlayStore
         if (token != InstallerManager.Token.Shizuku && !asPlayStore) {
-            Log.d(TAG, "Primary installer cannot install unattended")
+            Log.d(TAG, "Preferred installer cannot install unattended")
             return
         }
 
@@ -497,9 +517,10 @@ class BatchPatchCoordinator(
             if (item.installOutcome == BatchInstallOutcome.INSTALLED) continue
             // A mount build is only of use mounted over its app, which the summary does
             if (item.useMount) continue
-            val file = item.patchedFile?.takeIf { it.exists() } ?: continue
-            val info = pm.getPackageInfo(file)
-            val targetPackage = info?.packageName ?: item.packageName
+            val build = item.patchedBuild?.takeIf { it.file.exists() } ?: continue
+            val file = build.file
+            // Read from the build when it was patched, which a patch may have renamed
+            val targetPackage = build.exportData.packageName
 
             val result = runCatching {
                 if (asPlayStore) {
@@ -514,15 +535,14 @@ class BatchPatchCoordinator(
 
             if (result !is InstallResult.Success) continue
 
-            val version = info?.versionName?.takeUnless { it.isBlank() } ?: item.version ?: continue
+            val version = build.exportData.appVersion ?: item.version ?: continue
             installedAppRepository.addOrUpdate(
                 currentPackageName = targetPackage,
                 originalPackageName = item.packageName,
                 isClone = item.producesCloneAs(targetPackage),
                 version = version,
                 installType = if (asPlayStore) InstallType.SHIZUKU_PLAY_STORE else InstallType.SHIZUKU,
-                patchSelection = item.selection,
-                selectionPayload = patchBundleRepository.snapshotSelection(item.selection)
+                patchSelection = item.selection
             )
             markInstallResult(
                 itemId = item.id,
@@ -598,7 +618,7 @@ class BatchPatchCoordinator(
             )
         }
         runProgress.startStallWatch()
-        _state.update { it.copy(activeIndex = index, activeRun = runProgress) }
+        _state.update { it.copy(activeIndex = index, activeRun = runProgress, preparingNext = false) }
 
         val selectedApp = withContext(Dispatchers.IO) { materialize(item) }
         if (selectedApp == null) {
@@ -609,18 +629,15 @@ class BatchPatchCoordinator(
                     message = app.getString(R.string.batch_patch_source_unavailable)
                 )
             }
+            markRunOver()
             return
         }
 
         // Named after the item rather than the app, so two clones of it never share a path
         val outputFile = workspace.resolve("${item.id}.apk")
 
-        // Only the sources actually contributing patches, so a source the user took nothing
-        // from is left out of the log as well as off the card
-        val patchSources = item.bundles
-            .filter { it.uid in item.selection.keys }
-            .map { PatchSourceRef(it.name, it.version) }
-
+        // Whether the worker kept the APK merged from a split archive, which then stands in for it
+        var mergedApkKept = false
         val args = PatcherWorker.Args(
             input = selectedApp,
             output = outputFile.path,
@@ -632,11 +649,14 @@ class BatchPatchCoordinator(
             onPatchingRestarted = { runProgress.onRestart() },
             // Called on the worker's thread, while the steps are only ever changed on the main one
             setInputFile = { file, needsSplit, merged ->
-                withContext(Dispatchers.Main) { runProgress.updateSplitRequirement(file, needsSplit, merged) }
+                withContext(Dispatchers.Main) {
+                    if (merged) mergedApkKept = true
+                    runProgress.updateSplitRequirement(file, needsSplit, merged)
+                }
             },
             onProgress = runProgress::onProgress,
             onTaskProgress = runProgress::onTaskProgress,
-            patchSources = patchSources,
+            patchSources = item.patchSources,
             announceCompletion = false,
             queuePosition = _state.value?.let { it.position to it.total },
             useMount = item.useMount
@@ -648,21 +668,26 @@ class BatchPatchCoordinator(
 
         try {
             val finished = workManager.getWorkInfoByIdFlow(workId).first { it?.state?.isFinished == true }
-            // The worker leaves its last step in the notification, which the queue holds on to
-            val preparingNext = _state.value?.runnable?.isNotEmpty() == true
+            // The run stays as the active one, over as it is, until the next app has its own. Said
+            // ahead of retaining the APKs, which takes seconds the run has no step for
+            markRunOver()
+            // The notification is the queue's again now that the worker is done, saying what comes next
+            val preparingNext = _state.value?.preparingNext == true
             foregroundHold?.update(
-                app.getText(R.string.batch_patch_title),
-                app.getText(if (preparingNext) R.string.batch_patch_preparing_next else R.string.patcher_notification_text)
+                OngoingContent(
+                    app.getText(R.string.batch_patch_title),
+                    app.getText(if (preparingNext) R.string.batch_patch_preparing_next else R.string.patcher_notification_text)
+                )
             )
 
             when (finished?.state) {
                 WorkInfo.State.SUCCEEDED -> {
                     val retained = withContext(NonCancellable) {
-                        finishSuccessfulItem(item, selectedApp, outputFile)
+                        finishSuccessfulItem(item, selectedApp, outputFile, mergedApkKept)
                     }
                     succeeded = true
                     updateItem(index) {
-                        it.copy(state = BatchItemState.SUCCEEDED, patchedFile = retained, message = null)
+                        it.copy(state = BatchItemState.SUCCEEDED, patchedBuild = retained, message = null)
                     }
                 }
 
@@ -684,9 +709,9 @@ class BatchPatchCoordinator(
             withContext(NonCancellable) {
                 activeWorkId = null
                 runProgress.finish()
-                // Retaining the APKs takes seconds, and this run has nothing left to show but
-                // completed steps. The screen switches to its between-apps state instead
-                _state.update { it.copy(activeIndex = null, activeRun = null) }
+                // The log goes with the run, so what the summary has to say of it is taken now
+                val report = runProgress.report()
+                updateItem(index) { it.copy(report = report) }
                 withContext(Dispatchers.IO) { cleanupInput(item, selectedApp, succeeded) }
             }
         }
@@ -740,8 +765,8 @@ class BatchPatchCoordinator(
     /** Whether the source needs merging, known before it is copied into the workspace. */
     private fun BatchApkSource.isSplitArchive(): Boolean = when (this) {
         is BatchApkSource.Installed -> isSplit
-        is BatchApkSource.SavedOriginal -> SplitApkPreparer.isSplitArchive(file)
-        is BatchApkSource.UserFile -> SplitApkPreparer.isSplitArchive(file)
+        is BatchApkSource.SavedOriginal -> SplitArchive.isSplitArchive(file)
+        is BatchApkSource.UserFile -> SplitArchive.isSplitArchive(file)
     }
 
     /** Deletes the copy [materialize] made of an installed app, the only input the queue owns. */
@@ -756,13 +781,15 @@ class BatchPatchCoordinator(
      * Retains the original and patched APKs and records the patched app, so the summary can
      * install it and the app shows up on the home screen exactly like a single-app run.
      *
-     * @return the file the summary installs from, or null when the patched APK is gone.
+     * @param mergedApkKept whether the worker already kept the APK merged from a split archive.
+     * @return the build the summary installs from, or null when the patched APK is gone.
      */
     private suspend fun finishSuccessfulItem(
         item: BatchPatchItem,
         selectedApp: SelectedApp,
-        outputFile: File
-    ): File? = withContext(Dispatchers.IO) {
+        outputFile: File,
+        mergedApkKept: Boolean
+    ): PatchedBuild? = withContext(Dispatchers.IO) {
         if (!outputFile.exists()) return@withContext null
 
         val patchedInfo = pm.getPackageInfo(outputFile)
@@ -771,18 +798,20 @@ class BatchPatchCoordinator(
             ?: "unspecified"
         val currentPackageName = patchedInfo?.packageName ?: item.packageName
 
-        saveOriginalApk(item, selectedApp, version)
+        if (!mergedApkKept) saveOriginalApk(item, selectedApp, version)
 
         val isClone = item.producesCloneAs(currentPackageName)
-        // A configuration belongs to the card it was built from, which is the app itself unless
-        // the run produced a copy, whatever package name the patches settled on
-        val configurationKey = if (isClone) currentPackageName else item.configurationKey
+        val configurationKey = builtConfigurationKey(item.packageName, currentPackageName, isClone)
+
+        // Only an APK that cannot be read leaves the build to be named after the queued app
+        val exportData = patchedInfo?.let { pm.exportData(it, item.patchSources, isClone, item.version) }
+            ?: ApkExportData(item.appName, currentPackageName, version, item.patchSources, isClone)
 
         // What the user chose to patch with is recorded whether the APK is kept: the
         // two are separate settings, and the summary can still install from the workspace
-        patchSelectionRepository.updateSelection(
-            configurationKey,
-            item.selection,
+        savedConfiguration.save(
+            configurationKey = configurationKey,
+            selection = item.selection,
             // Scoped to every source the plan considered, so a source the user ended up taking
             // nothing from has its stale selection cleared rather than left behind. A chosen
             // source turned every other one down, which the next plan would otherwise merge back
@@ -790,25 +819,18 @@ class BatchPatchCoordinator(
                 patchBundleRepository.enabledBundlesInfoFlow.first().keys
             } else {
                 item.bundles.mapTo(mutableSetOf()) { it.uid }.ifEmpty { item.selection.keys }
-            }
+            },
+            // Options simple mode keeps on its preference screen stay there, rather than replacing
+            // the ones saved for the sources they name
+            options = item.options.takeIf { item.selectedByHand },
+            seenPatches = item.bundles.associate { it.uid to it.patchNames },
+            otherBuildPatches = item.bundles.associate { it.uid to it.otherBuildPatchNames }
         )
-        // Without this the next plan cannot tell a patch the user deselected from one that was
-        // added since, and would keep re-enabling every deselected default
-        item.bundles.forEach { bundle ->
-            patchSelectionRepository.saveSeenPatches(
-                packageName = configurationKey,
-                bundleUid = bundle.uid,
-                patchNames = bundle.patchNames
-            )
-        }
-        // Options simple mode keeps on its preference screen stay there, rather than replacing
-        // the ones saved for the sources they name
-        if (item.selectedByHand) patchOptionsRepository.saveOptions(configurationKey, item.options)
 
         if (!prefs.savePatchedApks.get()) {
             // Retention is off, so the patched APK only lives long enough for the summary
             // to install it and is dropped together with the workspace
-            return@withContext outputFile
+            return@withContext PatchedBuild(outputFile, exportData, kept = false)
         }
 
         val retained = fs.getPatchedAppFile(currentPackageName, version)
@@ -823,25 +845,24 @@ class BatchPatchCoordinator(
             outputFile
         }
 
-        val selectionPayload = patchBundleRepository.snapshotSelection(item.selection)
         installedAppRepository.addOrUpdate(
             currentPackageName,
             item.packageName,
             isClone,
             version,
             InstallType.SAVED,
-            item.selection,
-            selectionPayload
+            item.selection
         )
 
-        stored
+        PatchedBuild(stored, exportData, kept = stored != outputFile)
     }
 
     /**
-     * Keeps the unpatched APK for future runs. Split archives are skipped because the patcher
-     * already stored the merged mono-APK it built from them, which is the better input for a
-     * later run than the archive itself. A mount keeps the archive, as the stock app it restores
-     * is installed from its signed splits.
+     * Keeps the unpatched APK for future runs. Not called once the worker kept the mono-APK it
+     * merged from a split archive, which is the better input for a later run than the archive.
+     * The archive itself is kept where the worker does not hand over a merged APK: for a mount,
+     * as the stock app it restores is installed from its signed splits, and for an archive with
+     * OBB files, which the merged APK lacks.
      */
     private suspend fun saveOriginalApk(
         item: BatchPatchItem,
@@ -849,22 +870,20 @@ class BatchPatchCoordinator(
         patchedVersion: String
     ) {
         val file = (selectedApp as? SelectedApp.Local)?.file?.takeIf { it.exists() } ?: return
-        if (!item.useMount && SplitApkPreparer.isSplitArchive(file)) return
-        // Recorded under its own version, which a patch may have renamed in the patched build
-        val version = pm.getPackageInfo(file)?.versionName?.takeUnless { it.isBlank() }
-            ?: item.version
-            ?: patchedVersion
-
-        if (originalApkRepository.hasOriginal(item.packageName, version, file)) return
-
         runCatching {
-            originalApkRepository.saveOriginalApk(
+            originalApkRepository.saveIfNotKept(
                 packageName = item.packageName,
-                version = version,
                 sourceFile = file,
-                moveSource = item.source is BatchApkSource.Installed
+                fallbackVersion = item.version ?: patchedVersion,
+                moveSource = item.source is BatchApkSource.Installed,
+                forMount = item.useMount
             )
         }.onFailure { Log.w(TAG, "Failed to save original APK for ${item.packageName}", it) }
+    }
+
+    /** Marks the active run as over, with more apps to come or not. */
+    private fun markRunOver() {
+        _state.update { it.copy(preparingNext = it.runnable.isNotEmpty()) }
     }
 
     private fun markRemainingCancelled() {

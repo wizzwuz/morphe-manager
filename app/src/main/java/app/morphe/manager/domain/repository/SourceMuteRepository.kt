@@ -51,9 +51,6 @@ class SourceMuteRepository(db: AppDatabase) {
     suspend fun keepOnly(packageName: String, keepUid: Int, candidates: Set<Int>) =
         dao.replaceForPackage(packageName, candidates - keepUid)
 
-    suspend fun mute(packageName: String, bundleUid: Int) =
-        dao.replaceForPackage(packageName, getMutedFor(packageName) + bundleUid)
-
     /** Offers every source to [packageName] again. */
     suspend fun unmuteAll(packageName: String) = dao.replaceForPackage(packageName, emptySet())
 
@@ -98,7 +95,7 @@ class SourceMuteRepository(db: AppDatabase) {
         val tracked = dao.getAppListBundleUids().toSet()
         if (tracked.isEmpty()) return
         dao.leaveOutNewApps(
-            bundles.filterKeys { it in tracked }.mapValues { (_, info) -> info.listedApps() }
+            bundles.filterKeys { it in tracked }.mapValues { (_, info) -> info.listedApps }
         )
     }
 
@@ -176,7 +173,7 @@ fun appsToKeepFrom(
  * kept from it. An app no source brings leaves the list.
  */
 fun PatchBundleInfo.appsBrought(keptFrom: Map<String, Set<Int>>): Set<String> =
-    listedApps().filterTo(mutableSetOf()) { uid !in keptFrom[it].orEmpty() }
+    listedApps.filterTo(mutableSetOf()) { uid !in keptFrom[it].orEmpty() }
 
 /**
  * Drops the sources [muted] rules out, unless that would leave nothing behind.

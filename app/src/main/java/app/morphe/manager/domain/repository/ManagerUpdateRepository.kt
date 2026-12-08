@@ -5,14 +5,19 @@
 
 package app.morphe.manager.domain.repository
 
+import app.morphe.manager.data.platform.Filesystem
 import app.morphe.manager.network.api.ReleaseAPI
+import app.morphe.manager.network.dto.AppUpdateCheck
 import app.morphe.manager.network.dto.ReleaseAsset
+import app.morphe.manager.network.service.AssetDownloader
+import app.morphe.manager.util.requireCompleteZip
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.File
 
 /**
  * Single source of truth for the available Morphe Manager update.
@@ -20,11 +25,29 @@ import kotlinx.coroutines.sync.withLock
  * The home banner, the update dialog and the background worker resolve the same asset here,
  * so every surface announces and downloads exactly the release the others resolved.
  */
-class ManagerUpdateRepository(private val releaseAPI: ReleaseAPI) {
+class ManagerUpdateRepository(
+    private val releaseAPI: ReleaseAPI,
+    private val assetDownloader: AssetDownloader,
+    fs: Filesystem,
+) {
+    /**
+     * Where [download] stages the update for the installer. The directory is wiped on every
+     * process start, so the file does not outlive the process that downloaded it.
+     */
+    val downloadedApk: File = fs.tempDir.resolve("updater.apk")
+
     private val _availableUpdate = MutableStateFlow<ReleaseAsset?>(null)
 
     /** The most recently resolved update, or null while none is known to be available. */
     val availableUpdate: StateFlow<ReleaseAsset?> = _availableUpdate.asStateFlow()
+
+    private val _lastCheck = MutableStateFlow<AppUpdateCheck?>(null)
+
+    /**
+     * What the last check came back with, or null before the first one. Unlike [availableUpdate]
+     * it tells a manager that is up to date from one whose check failed.
+     */
+    val lastCheck: StateFlow<AppUpdateCheck?> = _lastCheck.asStateFlow()
 
     // Outlives the caller that started a check, so callers sharing it are not left waiting on
     // a request canceled by whichever of them went away first
@@ -41,9 +64,9 @@ class ManagerUpdateRepository(private val releaseAPI: ReleaseAPI) {
     /**
      * Re-checks for an update and publishes the result.
      *
-     * Returns null both when the app is up to date and when the check failed, mirroring
-     * [ReleaseAPI.getAppUpdate], and clears the cached asset so the next reader resolves the
-     * state from scratch instead of acting on a stale release.
+     * Returns null both when the app is up to date and when the check failed, which
+     * [ReleaseAPI.checkAppUpdate] tells apart. Clears the cached asset, so the next reader
+     * resolves the state from scratch instead of acting on a stale release.
      */
     suspend fun refresh(): ReleaseAsset? = awaitFetch()
 
@@ -72,11 +95,29 @@ class ManagerUpdateRepository(private val releaseAPI: ReleaseAPI) {
         return pending.await()
     }
 
-    private suspend fun fetch(): ReleaseAsset? =
-        releaseAPI.getAppUpdate().also {
-            _availableUpdate.value = it
-            lastResolvedAt = System.currentTimeMillis()
+    private suspend fun fetch(): ReleaseAsset? {
+        val check = releaseAPI.checkAppUpdate()
+        val update = (check as? AppUpdateCheck.Available)?.asset
+        _lastCheck.value = check
+        _availableUpdate.value = update
+        lastResolvedAt = System.currentTimeMillis()
+        return update
+    }
+
+    /**
+     * Downloads [release] to [downloadedApk], which the installer is never handed as an error
+     * page or a cut short APK.
+     */
+    suspend fun download(release: ReleaseAsset, onProgress: (bytesRead: Long, contentLength: Long?) -> Unit) =
+        withContext(Dispatchers.IO) {
+            // Routed through AssetDownloader so the manager update survives a blocked GitHub the
+            // same way patch bundles do
+            assetDownloader.downloadToFile(release.downloadUrl, downloadedApk, onProgress)
+            downloadedApk.requireCompleteZip("Downloading manager update")
         }
+
+    /** Whether [downloadedApk] is still on disk and holds anything worth installing. */
+    fun hasDownloadedApk() = downloadedApk.exists() && downloadedApk.length() > 0
 
     private companion object {
         // Long enough to cover the checks a single app launch fans out, short enough that a

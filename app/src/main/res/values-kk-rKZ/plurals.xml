@@ -1,8 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Under the title of the contributors, how many are listed for the period picked -->
+    <plurals name="contributor_count">
+        <item quantity="one">%s пайдаланушы</item>
+        <item quantity="other">%s пайдаланушы</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="one">%s патч</item>
         <item quantity="other">%s Патчтар</item>
+    </plurals>
+    <plurals name="universal_patch_count">
+        <item quantity="one">%s әмбебап патч</item>
+        <item quantity="other">%s әмбебап патч</item>
     </plurals>
     <!-- Subtitle of the open-source licenses page: how many libraries it lists -->
     <plurals name="library_count">
@@ -39,10 +48,6 @@
     <plurals name="expert_mode_hidden_sources_notice">
         <item quantity="one">%s көз жасырындалды. Көрсету үшін түктіңіз</item>
         <item quantity="other">%s көздер жасырындалды. Көрсету үшін түктіңіз</item>
-    </plurals>
-    <plurals name="sources_search_patch_matches">
-        <item quantity="one">%s сәйкес келетін патч</item>
-        <item quantity="other">%s сәйкес келетін патчтар</item>
     </plurals>
     <plurals name="source_count">
         <item quantity="one">%s дереккөз </item>
@@ -88,21 +93,44 @@
         <item quantity="one">%s қолданба патчтауға дайын</item>
         <item quantity="other">%s қолданба патчтауға дайын</item>
     </plurals>
+    <!-- Badge on an app of a finished queue and value of the report row on a result: how many warnings the patching logged -->
+    <plurals name="patcher_warning_count">
+        <item quantity="one">%s ескерту</item>
+        <item quantity="other">%s ескерту</item>
+    </plurals>
+    <!-- Notice on a finished queue: how many of its apps were patched with warnings -->
+    <plurals name="batch_patch_warned_count">
+        <item quantity="one">%s қолданба ескертулермен патчталды</item>
+        <item quantity="other">%s қолданба ескертулермен патчталды</item>
+    </plurals>
+    <plurals name="batch_patch_left_out_count">
+        <item quantity="one">%s қолданба патч жасауға болатын APK файлы пайда болғанша тізімнен тыс қалады</item>
+        <item quantity="other">%s қолданба патч жасауға болатын APK файлдары пайда болғанша тізімнен тыс қалады</item>
+    </plurals>
     <plurals name="batch_queue_pending_count">
-        <item quantity="one">%s қолданба патчтау үшін кезекте тұр</item>
-        <item quantity="other">%s қолданба патчтау үшін кезекте тұр</item>
+        <item quantity="one">Кезекте %s қолданба бар</item>
+        <item quantity="other">Кезекте %s қолданба бар</item>
     </plurals>
     <plurals name="home_alerts_snoozed_count">
         <item quantity="one">%s жасырын хабарлама, көрсету үшін басыңыз</item>
         <item quantity="other">%s жасырын хабарлама, көрсету үшін басыңыз</item>
     </plurals>
     <plurals name="repatch_available_count">
-        <item quantity="one">%s қолданбаны қайта патчтауға болады</item>
-        <item quantity="other">%s қолданбаны қайта патчтауға болады</item>
+        <item quantity="one">%s қолданбаны жаңартуға болады</item>
+        <item quantity="other">%s қолданбаны жаңартуға болады</item>
+    </plurals>
+    <!-- Shown beside a waiting queue, counting the apps not in it yet -->
+    <plurals name="repatch_available_more_count">
+        <item quantity="one">Тағы %s қолданбаны жаңартуға болады</item>
+        <item quantity="other">Тағы %s қолданбаны жаңартуға болады</item>
     </plurals>
     <plurals name="batch_skipped_summary">
         <item quantity="one">%s қолданба өткізіліп кетті</item>
         <item quantity="other">%s қолданба өткізіліп кетті</item>
+    </plurals>
+    <plurals name="settings_system_import_skipped_sources">
+        <item quantity="one">Импортталды, тек осы құрылғыға қосылмаған %s дереккөзінің таңдауларын қоспағанда</item>
+        <item quantity="other">Импортталды, тек осы құрылғыға қосылмаған %s дереккөздердің таңдауларын қоспағанда</item>
     </plurals>
     <plurals name="home_app_info_repatch_cleaned_invalid_data">
         <item quantity="one">Сақталған таңдаудан %s ескірген патч жойылды</item>

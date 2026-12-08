@@ -13,22 +13,15 @@ package app.morphe.manager.domain.repository
 import android.util.Log
 import app.morphe.manager.data.room.AppDatabase
 import app.morphe.manager.data.room.options.Option
-import app.morphe.manager.data.room.options.OptionGroup
 import app.morphe.manager.patcher.patch.PatchInfo
+import app.morphe.manager.util.LOG_TAG
 import app.morphe.manager.util.Options
-import app.morphe.manager.util.tag
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.*
 
 class PatchOptionsRepository(db: AppDatabase) {
     private val dao = db.optionDao()
-
-    private suspend fun getOrCreateGroup(bundleUid: Int, packageName: String) =
-        dao.getGroupId(bundleUid, packageName) ?: OptionGroup(
-            uid = AppDatabase.generateUid(),
-            patchBundle = bundleUid,
-            packageName = packageName
-        ).also { dao.createOptionGroup(it) }.uid
 
     /**
      * Get options for a specific bundle and package
@@ -61,17 +54,26 @@ class PatchOptionsRepository(db: AppDatabase) {
             )
         }
 
-    /**
-     * Save options for multiple bundles for a package
-     */
-    suspend fun saveOptions(packageName: String, options: Options) =
-        dao.updateOptions(options.entries.associate { (sourceUid, bundlePatchOptions) ->
-            val groupId = getOrCreateGroup(sourceUid, packageName)
+    /** Per bundle, the patches with options stored for [packageName], whether loaded or not. */
+    suspend fun getStoredPatchNames(packageName: String): Map<Int, Set<String>> =
+        dao.getOptions(packageName).mapValues { (_, options) -> options.mapTo(mutableSetOf(), Option::patchName) }
 
-            groupId to bundlePatchOptions.serializedOptions { patchName, key, serialized ->
-                Option(groupId, patchName, key, serialized)
-            }
+    /**
+     * Save options for multiple bundles for a package, replacing what each of them had.
+     *
+     * @param keeping Per bundle, patches whose stored options stay as they are. Their rows are
+     *   carried over as stored, since the patches may not be loaded to read them against.
+     */
+    suspend fun saveOptions(packageName: String, options: Options, keeping: Map<Int, Set<String>> = emptyMap()) {
+        val stored = if (keeping.isEmpty()) emptyMap() else dao.getOptions(packageName)
+        dao.replaceOptions(packageName, options.entries.associate { (sourceUid, bundlePatchOptions) ->
+            val kept = keeping[sourceUid].orEmpty() - bundlePatchOptions.keys
+
+            sourceUid to bundlePatchOptions.serializedOptions { patchName, key, serialized ->
+                Option(sourceUid, packageName, patchName, key, serialized)
+            } + stored[sourceUid].orEmpty().filter { it.patchName in kept }
         })
+    }
 
     /**
      * Get all packages that have saved options for any bundle
@@ -116,6 +118,13 @@ class PatchOptionsRepository(db: AppDatabase) {
     }
 
     /**
+     * The values stored for [packageName] from [bundleUid] as a list of them reads, by patch and
+     * option, whether the source still declares them or not.
+     */
+    suspend fun getDisplayedOptions(packageName: String, bundleUid: Int): Map<String, Map<String, Any?>> =
+        exportOptionsForBundle(packageName, bundleUid).displayedOptionValues()
+
+    /**
      * Import raw option values for a specific package and bundle
      * Accepts JSON strings from export and stores them directly
      */
@@ -144,6 +153,27 @@ class PatchOptionsRepository(db: AppDatabase) {
     }
 }
 
+/** Raw option values, as [PatchOptionsRepository.exportOptionsForBundle] gives them, read for display. */
+internal fun Map<String, Map<String, String>>.displayedOptionValues(): Map<String, Map<String, Any?>> =
+    mapValues { (_, patchOptions) -> patchOptions.mapValues { (_, json) -> displayedOptionValue(json) } }
+
+// Read without the option's declaration, which a value outlives, so by what the JSON itself says
+private fun displayedOptionValue(jsonString: String): Any? = try {
+    when (val element = Json.parseToJsonElement(jsonString)) {
+        is JsonNull -> null
+        is JsonPrimitive -> element.displayedValue()
+        is JsonArray -> element.map { item -> (item as? JsonPrimitive)?.displayedValue() ?: item.toString() }
+        else -> jsonString
+    }
+} catch (_: Exception) {
+    jsonString
+}
+
+private fun JsonPrimitive.displayedValue(): Any = when {
+    isString -> content
+    else -> booleanOrNull ?: intOrNull ?: longOrNull ?: floatOrNull ?: doubleOrNull ?: content
+}
+
 /**
  * One source's option values as they are stored, a row each from [row]. A value that cannot be
  * stored is left out, so the option falls back to the default its patch declares.
@@ -155,7 +185,7 @@ internal inline fun <T> Map<String, Map<String, Any?>>.serializedOptions(
         val serialized = try {
             Option.SerializedValue.fromValue(value)
         } catch (e: Option.SerializationException) {
-            Log.e(tag, "Option $patchName:$key could not be serialized", e)
+            Log.e(LOG_TAG, "Option $patchName:$key could not be serialized", e)
             return@mapNotNull null
         }
         row(patchName, key, serialized)
@@ -179,7 +209,7 @@ internal inline fun <T> List<T>.readAgainst(
         try {
             deserializedPatchOptions[patchOption.key] = value(row).deserializeFor(patchOption)
         } catch (e: Option.SerializationException) {
-            Log.w(tag, "Option $name:${patchOption.key} could not be deserialized", e)
+            Log.w(LOG_TAG, "Option $name:${patchOption.key} could not be deserialized", e)
         }
     }
 }

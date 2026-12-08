@@ -92,6 +92,16 @@ data class PatchInfo(
                         .toMap()
                         .toImmutableMap()
                         .takeIf { it.isNotEmpty() },
+                    abiVersionCodes = compatibility.targets
+                        .mapNotNull { target ->
+                            val v = target.version ?: return@mapNotNull null
+                            val codes = target.versionCodes?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                            v to codes.toImmutableMap()
+                        }
+                        .toMap()
+                        .toImmutableMap()
+                        .takeIf { it.isNotEmpty() },
+                    formFactor = compatibility.formFactor,
                 )
             }
             ?.toImmutableList(),
@@ -137,8 +147,11 @@ data class PatchInfo(
         }
     }
 
-    /** Universal patches declare no compatible packages and therefore apply to any app. */
-    val isUniversal get() = compatiblePackages.isNullOrEmpty()
+    /**
+     * Universal patches declare no compatible packages, or one without a name, and therefore apply
+     * to any app, as the patcher counts them. An empty list names no app and applies to none.
+     */
+    val isUniversal get() = compatiblePackages == null || compatiblePackages.any { it.packageName == null }
 
     /**
      * Whether the patch answers to a search query, matched against the text the user reads of it.
@@ -149,73 +162,93 @@ data class PatchInfo(
                 displayName.contains(query, ignoreCase = true) ||
                 description?.contains(query, ignoreCase = true) == true
 
-    fun compatibleWith(packageName: String) =
-        compatiblePackages == null ||
-                compatiblePackages.any { it.packageName == null || it.packageName == packageName }
+    fun compatibleWith(packageName: String) = isUniversal || names(packageName)
 
-    fun supports(packageName: String, versionName: String?, versionCode: Long? = null): Boolean {
-        val packages = compatiblePackages ?: return true // Universal patch
-
-        return packages.any { pkg ->
-            // Universal patch (null packageName) supports everything
-            if (pkg.packageName == null) return@any true
+    fun supports(packageName: String, versionName: String?, versionCode: Long? = null): Boolean =
+        isUniversal || compatiblePackages.orEmpty().any { pkg ->
             if (pkg.packageName != packageName) return@any false
             if (pkg.versions == null) return@any true
             if (versionName == null || versionName !in pkg.versions) return@any false
             val allowedCodes = pkg.versionCodes?.get(versionName) ?: return@any true
             versionCode == null || versionCode.toInt() in allowedCodes
         }
-    }
 
     /**
      * Returns true if [versionName] is among the versions this patch names for [packageName],
      * rather than one it takes because it names none.
      */
     fun targetsVersion(packageName: String, versionName: String?): Boolean =
-        versionName != null && pkgFor(packageName)?.versions?.contains(versionName) == true
+        versionName != null && targetFor(packageName)?.versions?.contains(versionName) == true
 
     /**
      * Returns true if [versionName] is an experimental target for [packageName].
      */
     fun isExperimental(packageName: String, versionName: String?): Boolean =
-        versionName != null && pkgFor(packageName)?.experimentalVersions?.contains(versionName) == true
+        versionName != null && targetFor(packageName)?.experimentalVersions?.contains(versionName) == true
 
     /**
      * Returns the display name for [packageName] declared in the patch bundle, or null if not specified.
      */
-    fun displayNameFor(packageName: String): String? = pkgFor(packageName)?.displayName
+    fun displayNameFor(packageName: String): String? = targetFor(packageName)?.displayName
 
     /**
      * Returns the SHA-256 signatures for [packageName] declared in the patch bundle, or null if not specified.
      */
-    fun signaturesFor(packageName: String): ImmutableSet<String>? = pkgFor(packageName)?.signatures
+    fun signaturesFor(packageName: String): ImmutableSet<String>? = targetFor(packageName)?.signatures
 
     /**
      * Returns the preferred [ApkFileType] for [packageName], if specified.
      */
-    fun apkFileTypeFor(packageName: String): ApkFileType? = pkgFor(packageName)?.apkFileType
+    fun apkFileTypeFor(packageName: String): ApkFileType? = targetFor(packageName)?.apkFileType
 
     /**
      * Returns the app icon color for [packageName] as a 0xAARRGGBB int, or null if not specified.
      */
-    fun appIconColorFor(packageName: String): Int? = pkgFor(packageName)?.appIconColor
+    fun appIconColorFor(packageName: String): Int? = targetFor(packageName)?.appIconColor
 
-    /** Finds the [CompatiblePackage] entry for [packageName], or null if not found. */
-    private fun pkgFor(packageName: String): CompatiblePackage? =
+    /** The [CompatiblePackage] entry naming [packageName], or null where the patch names it nowhere. */
+    fun targetFor(packageName: String): CompatiblePackage? =
         compatiblePackages?.firstOrNull { it.packageName == packageName }
 
+    /** Whether the patch names [packageName] itself, rather than taking it as a universal patch. */
+    fun names(packageName: String): Boolean = targetFor(packageName) != null
+
+    /**
+     * This patch with its entries for [packageName] cut down to those covering an APK built for
+     * [formFactor], so every question asked of it afterward answers for that build. A patch left
+     * with no entry for the package no longer names it, and entries for other apps stay.
+     */
+    fun narrowedTo(packageName: String, formFactor: FormFactor): PatchInfo {
+        val entries = compatiblePackages ?: return this
+        val kept = entries.filter { it.packageName != packageName || formFactor.isCoveredBy(it.formFactor) }
+        return if (kept.size == entries.size) this else copy(compatiblePackages = kept.toImmutableList())
+    }
 }
 
-/** Compatible package names, sorted, or empty for a universal patch. */
-private fun PatchInfo.compatibilityKey() =
-    compatiblePackages?.mapNotNull { it.packageName }?.sorted()?.joinToString().orEmpty()
+/**
+ * The form factors these patches tell builds of [packageName] apart by. Only a package with more
+ * than one is narrowed, since every entry that declares none counts as [FormFactor.MOBILE] and
+ * would otherwise strip all patches from the TV build of an app whose sources never said so.
+ */
+fun Sequence<PatchInfo>.formFactorsOf(packageName: String): Set<FormFactor> =
+    flatMap { it.compatiblePackages.orEmpty() }
+        .filter { it.packageName == packageName }
+        .mapNotNullTo(mutableSetOf()) { it.formFactor }
+
+/**
+ * Whether one source's patches split [packageName] into builds. Each source is asked on its own:
+ * one that never names a form factor still declares [FormFactor.MOBILE], so counting the sources
+ * together would let a TV patch of one strip every patch of a TV-only source that left it out.
+ */
+fun List<PatchInfo>.splitsBuildsOf(packageName: String): Boolean =
+    asSequence().formFactorsOf(packageName).size > 1
 
 /**
  * Selection keys for [patches], in the same order, given the way the patcher keys the patches
  * themselves in [keyedFor], so a selection resolves to the patch it was made against.
  */
 fun uniqueNames(patches: List<PatchInfo>): List<String> =
-    uniqueKeys(patches, PatchInfo::name) { it.compatibilityKey() }
+    uniqueKeys(patches, PatchInfo::name) { patch -> patch.compatiblePackages?.map { it.packageName } }
 
 @Immutable
 data class CompatiblePackage(
@@ -238,6 +271,10 @@ data class CompatiblePackage(
     val versionMinSdks: ImmutableMap<String, Int>? = null,
     /** Per-version allowed version codes (union of all declared ABI codes). Null means no constraint. */
     val versionCodes: ImmutableMap<String, ImmutableSet<Int>>? = null,
+    /** Per-version version code of each ABI, as declared. Null when no version declares any. */
+    val abiVersionCodes: ImmutableMap<String, ImmutableMap<SupportedAbi, Int>>? = null,
+    /** Device form factor of the app. Null when the bundle does not say, which is a phone app. */
+    val formFactor: FormFactor? = null,
 )
 
 /** Returns the union of all ABI-specific version codes, or null if none are declared. */
@@ -300,6 +337,12 @@ data class Option<T>(
     @Suppress("UNCHECKED_CAST")
     fun accepts(value: Any?): Boolean =
         runCatching { validator(coerceOptionValue(type, value) as T?) }.getOrDefault(false)
+
+    /** Whether the option answers to a search query, as [PatchInfo.matchesQuery] does for a patch. */
+    fun matchesQuery(query: String): Boolean =
+        query.isBlank() ||
+                title.contains(query, ignoreCase = true) ||
+                description.contains(query, ignoreCase = true)
 }
 
 private fun extractExplicitKind(option: PatchOption<*>): ExplicitOptionKind? = when (option) {
