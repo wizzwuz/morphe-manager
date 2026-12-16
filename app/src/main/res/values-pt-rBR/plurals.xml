@@ -5,6 +5,11 @@
         <item quantity="one">%s usuário</item>
         <item quantity="other">%s usuários</item>
     </plurals>
+    <!-- Beside the name on the card a tapped contributor opens, how many commits they made in the period picked. %s is the number -->
+    <plurals name="contributor_commits">
+        <item quantity="one">+%s commit</item>
+        <item quantity="other">+%s commits</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="one">%s modificação</item>
         <item quantity="other">%s modificações</item>
@@ -131,10 +136,6 @@
     <plurals name="settings_system_import_skipped_sources">
         <item quantity="one">Importado, exceto pelas seleções de %s fonte não adicionada neste dispositivo</item>
         <item quantity="other">Importado, exceto pelas seleções de %s fontes não adicionadas neste dispositivo</item>
-    </plurals>
-    <plurals name="home_app_info_repatch_cleaned_invalid_data">
-        <item quantity="one">Removido %s modificação desatualizada da seleção salva</item>
-        <item quantity="other">Removidos %s modificações desatualizadas da seleção salva</item>
     </plurals>
     <plurals name="sources_management_subtitle">
         <item quantity="one">%s fonte instalada</item>

@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
 
@@ -238,7 +239,6 @@ class InstallerManager(
     fun resolvePlanWithStatus(
         sourceFile: File,
         expectedPackage: String,
-        sourceLabel: String?,
         tokenOverride: Token? = null
     ): ResolvedPlan {
         val preferredToken = tokenOverride ?: getPreferredToken()
@@ -246,7 +246,7 @@ class InstallerManager(
 
         // If the preferred installer is available, use it
         if (preferredAvailability.available) {
-            val plan = createPlan(preferredToken, sourceFile, expectedPackage, sourceLabel)
+            val plan = createPlan(preferredToken, sourceFile, expectedPackage)
             if (plan != null) {
                 return ResolvedPlan(
                     plan = plan,
@@ -258,9 +258,7 @@ class InstallerManager(
         }
 
         // The preferred installer is unavailable - check if it's Shizuku or root (special cases)
-        val isSpecialInstaller = preferredToken == Token.Shizuku ||
-                preferredToken == Token.ShizukuPlayStore ||
-                preferredToken.usesRoot
+        val isSpecialInstaller = preferredToken.usesShizuku || preferredToken.usesRoot
 
         if (isSpecialInstaller) {
             // Return info about unavailability so UI can show appropriate dialog
@@ -275,7 +273,7 @@ class InstallerManager(
         // For other installers, try fallback sequence
         val sequence = buildSequence()
         sequence.forEach { token ->
-            createPlan(token, sourceFile, expectedPackage, sourceLabel)?.let { plan ->
+            createPlan(token, sourceFile, expectedPackage)?.let { plan ->
                 return ResolvedPlan(
                     plan = plan,
                     preferredUnavailable = preferredToken != token,
@@ -294,10 +292,26 @@ class InstallerManager(
         )
     }
 
-    fun cleanup(plan: InstallPlan.External) {
-        runCatching {
-            app.revokeUriPermission(plan.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    /**
+     * Hands [plan] to its installer app and waits for the package to show up installed. Other apps
+     * report nothing back, so the wait ends with the timeout of [awaitHandedOffInstall].
+     *
+     * @return whether the package was installed before the timeout.
+     */
+    suspend fun installExternal(plan: InstallPlan.External): Boolean {
+        val startedAt = System.currentTimeMillis()
+        try {
+            app.startActivity(plan.intent)
+            return awaitHandedOffInstall { installedSince(plan.expectedPackage, startedAt) }
+        } finally {
+            // Held until here, as the other app reads the APK for as long as it installs
+            runCatching { app.revokeUriPermission(plan.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         }
+    }
+
+    /** Whether [packageName] was installed or updated at [time] or later. */
+    private suspend fun installedSince(packageName: String, time: Long): Boolean = withContext(Dispatchers.IO) {
+        runCatching { packageManager.getPackageInfo(packageName, 0).lastUpdateTime >= time }.getOrDefault(false)
     }
 
     private fun readCustomInstallerTokens(): List<Token.Component> =
@@ -310,8 +324,7 @@ class InstallerManager(
     private fun createPlan(
         token: Token,
         sourceFile: File,
-        expectedPackage: String,
-        sourceLabel: String?
+        expectedPackage: String
     ): InstallPlan? {
         return when (token) {
             Token.Internal -> InstallPlan.Internal
@@ -347,11 +360,9 @@ class InstallerManager(
                 )
                 InstallPlan.External(
                     intent = intent,
-                    sharedFile = File(app.cacheDir, "${InstallerFileProvider.SHARE_DIR}/${sourceFile.name}"),
                     uri = uri,
                     expectedPackage = expectedPackage,
                     installerLabel = resolveLabel(token.componentName),
-                    sourceLabel = sourceLabel,
                     token = token
                 )
             }
@@ -422,7 +433,7 @@ class InstallerManager(
     }
 
     private fun availabilityFor(token: Token, checkRoot: Boolean = true): Availability = when (token) {
-        Token.Internal -> Availability(true)
+        Token.Internal,
         Token.PlayStore -> Availability(true)
         Token.Root,
         Token.RootPlayStore -> if (checkRoot) {
@@ -440,7 +451,8 @@ class InstallerManager(
         }
         Token.None -> Availability(true)
 
-        Token.Shizuku -> {
+        Token.Shizuku,
+        Token.ShizukuPlayStore -> {
             if (!sessionInstaller.isShizukuInstalled()) {
                 Availability(false, R.string.installer_status_shizuku_not_installed)
             } else if (checkRoot) {
@@ -448,16 +460,6 @@ class InstallerManager(
                 sessionInstaller.shizukuAvailability()
             } else {
                 // Just verify Shizuku is installed (for UI display)
-                Availability(true)
-            }
-        }
-
-        Token.ShizukuPlayStore -> {
-            if (!sessionInstaller.isShizukuInstalled()) {
-                Availability(false, R.string.installer_status_shizuku_not_installed)
-            } else if (checkRoot) {
-                sessionInstaller.shizukuAvailability()
-            } else {
                 Availability(true)
             }
         }
@@ -574,11 +576,37 @@ class InstallerManager(
                 else -> false
             }
 
-        object Internal : Token()
-        object PlayStore : Token()
+        /** The same installer with Google Play as the install source, null where it has none. */
+        val playStoreVariant: Token?
+            get() = when (this) {
+                Internal -> PlayStore
+                Root -> RootPlayStore
+                Shizuku -> ShizukuPlayStore
+                else -> null
+            }
+
+        /** The installer a Play Store variant goes through, the token itself for any other. */
+        val withoutPlayStore: Token
+            get() = when (this) {
+                PlayStore -> Internal
+                RootPlayStore -> Root
+                ShizukuPlayStore -> Shizuku
+                else -> this
+            }
+
+        val isPlayStoreVariant: Boolean
+            get() = withoutPlayStore != this
+
         /** Whether it installs with root, with or without Google Play as the install source. */
         val usesRoot: Boolean
-            get() = this == Root || this == RootPlayStore
+            get() = withoutPlayStore == Root
+
+        /** Whether it installs through Shizuku or Sui, with or without Google Play as the install source. */
+        val usesShizuku: Boolean
+            get() = withoutPlayStore == Shizuku
+
+        object Internal : Token()
+        object PlayStore : Token()
 
         object Root : Token()
         object RootPlayStore : Token()
@@ -589,20 +617,45 @@ class InstallerManager(
     }
 
     sealed class InstallPlan {
-        data object Internal : InstallPlan()
-        data object PlayStore : InstallPlan()
-        data object Root : InstallPlan()
-        data object RootPlayStore : InstallPlan()
-        data object Shizuku : InstallPlan()
-        data object ShizukuPlayStore : InstallPlan()
+        /** The installer this plan goes through. */
+        abstract val token: Token
+
+        /** How an app installed through this plan is recorded. */
+        val installType: InstallType
+            get() = when (this) {
+                Internal -> InstallType.DEFAULT
+                PlayStore -> InstallType.PLAY_STORE
+                Root -> InstallType.ROOT
+                RootPlayStore -> InstallType.ROOT_PLAY_STORE
+                Shizuku -> InstallType.SHIZUKU
+                ShizukuPlayStore -> InstallType.SHIZUKU_PLAY_STORE
+                is External -> InstallType.CUSTOM
+            }
+
+        data object Internal : InstallPlan() {
+            override val token get() = Token.Internal
+        }
+        data object PlayStore : InstallPlan() {
+            override val token get() = Token.PlayStore
+        }
+        data object Root : InstallPlan() {
+            override val token get() = Token.Root
+        }
+        data object RootPlayStore : InstallPlan() {
+            override val token get() = Token.RootPlayStore
+        }
+        data object Shizuku : InstallPlan() {
+            override val token get() = Token.Shizuku
+        }
+        data object ShizukuPlayStore : InstallPlan() {
+            override val token get() = Token.ShizukuPlayStore
+        }
         data class External(
             val intent: Intent,
-            val sharedFile: File,
             val uri: Uri,
             val expectedPackage: String,
             val installerLabel: String,
-            val sourceLabel: String?,
-            val token: Token
+            override val token: Token.Component
         ) : InstallPlan()
     }
 

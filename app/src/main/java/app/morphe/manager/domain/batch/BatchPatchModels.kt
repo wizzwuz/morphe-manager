@@ -6,6 +6,12 @@
 package app.morphe.manager.domain.batch
 
 import android.os.Parcelable
+import app.morphe.manager.data.room.apps.installed.InstalledApp
+import app.morphe.manager.data.room.apps.installed.trackingKey
+import app.morphe.manager.domain.bundles.BundledAppTarget
+import app.morphe.manager.domain.bundles.recommended
+import app.morphe.manager.domain.bundles.targetsFor
+import app.morphe.manager.domain.bundles.versionStatus
 import app.morphe.manager.patcher.patch.PatchSourceRef
 import app.morphe.manager.ui.model.PatchRunProgress
 import app.morphe.manager.ui.model.PatchRunReport
@@ -15,6 +21,7 @@ import app.morphe.manager.util.ExportNameFormatter
 import app.morphe.manager.util.Options
 import app.morphe.manager.util.PatchSelection
 import app.morphe.manager.util.PathValidationResult
+import app.morphe.patcher.patch.FormFactor
 import kotlinx.parcelize.Parcelize
 import kotlinx.serialization.Serializable
 import java.io.File
@@ -35,6 +42,12 @@ data class BatchTarget(
     /** Identifies the queued app, which the package name alone cannot once clone exist. */
     val id get() = repatchedPackageName ?: packageName
 }
+
+/** Rebuilds this install from the app it was patched from, as itself when it is a copy. */
+fun InstalledApp.batchTarget() = BatchTarget(
+    packageName = originalPackageName,
+    repatchedPackageName = trackingKey
+)
 
 /**
  * Where the unpatched APK for a queued app comes from.
@@ -196,10 +209,15 @@ data class BatchPatchItem(
     /** True when the sources mark this APK version as experimental. */
     val experimentalVersion: Boolean = false,
     /**
-     * Newer app version the sources the app is patched from support, when [source] is behind it
-     * and the user has not turned that version down.
+     * Versions the sources cover for the app, which [newerVersion] is measured against. Empty when
+     * there is nothing to measure: an unsupported version has a warning of its own, and an APK
+     * that names no version cannot be behind.
      */
-    val newerVersion: String? = null,
+    val versionTargets: List<BundledAppTarget> = emptyList(),
+    /** The build of the app [source] is, which the patches were narrowed to, if they were. */
+    val apkBuild: FormFactor? = null,
+    /** The supported version the user turned down, see [versionStatus]. */
+    val ignoredVersion: String? = null,
     val forceVersionMismatch: Boolean = false,
     val forceUnverifiedSignature: Boolean = false,
     val brokenSignature: Boolean = false,
@@ -223,6 +241,30 @@ data class BatchPatchItem(
     val configurationKey get() = target.id
 
     val patchCount get() = selection.values.sumOf { it.size }
+
+    /**
+     * The sources the app is patched from: those [selection] takes patches from, or while nothing
+     * is picked the one simple mode was told to use. Read from [selection], so everything measured
+     * against them follows the patches the user picks by hand.
+     */
+    val patchSourceUids: Set<Int> get() = selection.keys.ifEmpty { setOfNotNull(chosenBundleUid) }
+
+    /**
+     * The versions out of [all] this app is measured against and fetched at, see [targetsFor]. A
+     * source the user took nothing from does not decide which version the app moves up to.
+     */
+    fun patchSourceTargets(all: List<BundledAppTarget>) = all.targetsFor(apkBuild, patchSourceUids)
+
+    /**
+     * Newer app version the sources the app is patched from support, when [source] is behind it
+     * and the user has not turned that version down.
+     */
+    val newerVersion
+        get() = versionStatus(
+            installedVersion = source?.version,
+            supported = patchSourceTargets(versionTargets).recommended(),
+            ignoredVersion = ignoredVersion
+        )?.takeIf { it.isBehind }?.supportedVersion
 
     /** Warnings of the run that patched this app, none for one that failed or has not run. */
     val warnings get() = report?.warnings?.takeIf { state == BatchItemState.SUCCEEDED }.orEmpty()

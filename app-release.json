@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-07T22:37:52",
-  "description": "## [2.11.0-dev.5](https://github.com/MorpheApp/morphe-manager/compare/v2.11.0-dev.4...v2.11.0-dev.5) (2026-12-07)\n\n### Features\n\n* Run a wave of color through the wordmark on touch ([19d60ad](https://github.com/MorpheApp/morphe-manager/commit/19d60ade251f5ad8bb34011e25aff3d311a671f3))\n\n### Bug Fixes\n\n* Keep round header buttons visible on light tinted panels ([09930ed](https://github.com/MorpheApp/morphe-manager/commit/09930edabdeeba281f5dbec86b0d8136db1b9212))",
-  "download_url": "https://github.com/MorpheApp/morphe-manager/releases/download/v2.11.0-dev.5/morphe-manager-2.11.0-dev.5.apk",
-  "signature_download_url": "https://github.com/MorpheApp/morphe-manager/releases/download/v2.11.0-dev.5/morphe-manager-2.11.0-dev.5.apk.asc",
-  "version": "2.11.0-dev.5"
+  "created_at": "2026-12-10T10:21:18",
+  "description": "## [2.11.0-dev.13](https://github.com/MorpheApp/morphe-manager/compare/v2.11.0-dev.12...v2.11.0-dev.13) (2026-12-10)\n\n### Features\n\n* Bring back Install as Play Store for the system installer ([23867d5](https://github.com/MorpheApp/morphe-manager/commit/23867d531f1bf6f42d503662acc67a03a6b6061f))",
+  "download_url": "https://github.com/MorpheApp/morphe-manager/releases/download/v2.11.0-dev.13/morphe-manager-2.11.0-dev.13.apk",
+  "signature_download_url": "https://github.com/MorpheApp/morphe-manager/releases/download/v2.11.0-dev.13/morphe-manager-2.11.0-dev.13.apk.asc",
+  "version": "2.11.0-dev.13"
 }

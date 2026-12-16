@@ -16,6 +16,9 @@ const val LOG_TAG = "Morphe Manager"
 /** Log tag of a patching run, apart from the rest of the manager. */
 const val PATCHER_LOG_TAG = "Morphe Patcher"
 
+/** Stands in for the version of an APK that does not declare one, which is still patchable. */
+const val UNSPECIFIED_VERSION = "unspecified"
+
 // Code hosts a source or a release can live on
 
 const val GITHUB_HOST = "github.com"
@@ -98,6 +101,12 @@ const val BLOCKED_SOURCES_URL = "$MORPHE_API_URL/v2/blocked-sources"
 
 /** Who works on Morphe and who backs it, see [app.morphe.manager.domain.repository.PeopleRepository]. */
 const val PEOPLE_URL = "$MORPHE_API_URL/v2/people"
+
+/**
+ * Summaries of what the contributors at [PEOPLE_URL] did, translated: one file of them for each
+ * language, at /<locale>.json.
+ */
+const val PEOPLE_SUMMARIES_URL = "$MORPHE_API_URL/v2/people-summaries"
 
 // Timings
 

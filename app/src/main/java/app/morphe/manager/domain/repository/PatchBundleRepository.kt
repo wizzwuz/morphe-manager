@@ -29,6 +29,7 @@ import app.morphe.manager.data.room.bundles.Source
 import app.morphe.manager.domain.bundles.*
 import app.morphe.manager.domain.manager.PreferencesManager
 import app.morphe.manager.network.utils.APIError
+import app.morphe.manager.notification.UpdateNotificationDelivery
 import app.morphe.manager.patcher.patch.BundleAppMetadata
 import app.morphe.manager.patcher.patch.PatchBundle
 import app.morphe.manager.patcher.patch.PatchBundleInfo
@@ -68,6 +69,7 @@ class PatchBundleRepository(
     private val prefs: PreferencesManager,
     private val blocklistRepository: BlocklistRepository,
     private val sourceMuteRepository: SourceMuteRepository,
+    private val updateDelivery: UpdateNotificationDelivery,
     db: AppDatabase,
     fs: Filesystem,
 ) {
@@ -96,64 +98,58 @@ class PatchBundleRepository(
     val sources = store.state
         .map { (it as? BundleState.Ready)?.sources?.values?.toList() ?: emptyList() }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
-    val bundles = store.state.map {
-        (it as? BundleState.Ready)?.sources?.mapNotNull { (uid, src) ->
-            uid to (src.patchBundle ?: return@mapNotNull null)
-        }?.toMap() ?: emptyMap()
-    }
-    val allBundlesInfoFlow = store.state.map { (it as? BundleState.Ready)?.info ?: persistentMapOf() }
 
     /**
-     * Sources that appear on the remote blocklist, keyed by source uid.
-     * Combines the current source list with [BlocklistRepository.entries] so the map stays in
-     * sync as either side changes. Blocked sources are removed from [enabledBundlesInfoFlow] and
-     * skipped by update predicates, and the UI can render a badge from this map.
+     * Everything worked out from one read of the sources, so no reader pairs parts of it from
+     * different moments. Null until the sources are first read.
      */
-    val blockedSources: StateFlow<Map<Int, BlocklistRepository.BlockedEntry>> =
-        combine(sources, blocklistRepository.entries) { srcs, blocked ->
-            srcs.asSequence()
-                .filterIsInstance<RemotePatchBundle>()
-                .mapNotNull { src ->
-                    val key = toBlocklistKey(src.endpoint) ?: return@mapNotNull null
-                    blocked[key]?.let { entry -> src.uid to entry }
-                }
-                .toMap()
-        }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
+    val snapshot: StateFlow<SourcesSnapshot?> =
+        combine(store.state, blocklistRepository.entries) { state, blocklist ->
+            (state as? BundleState.Ready)?.let { SourcesSnapshot(it, blockedIn(it, blocklist)) }
+        }.stateIn(scope, SharingStarted.Eagerly, null)
 
-    val enabledBundlesInfoFlow = combine(allBundlesInfoFlow, blockedSources) { info, blocked ->
-        info.filter { (uid, bundleInfo) -> bundleInfo.enabled && uid !in blocked }
-    }
-    val bundleInfoFlow = enabledBundlesInfoFlow
+    /** [snapshot] once the sources have been read, for a reader that acts on them once. */
+    suspend fun awaitSnapshot(): SourcesSnapshot = snapshot.filterNotNull().first()
+
+    val allBundlesInfoFlow = snapshot.map { it?.info ?: persistentMapOf() }
 
     /**
-     * Pre-built [BundleAppMetadata] map, updated whenever enabled bundles change.
-     * Shared across all consumers so [BundleAppMetadata.buildFrom] is never called more
-     * than once per bundle reload.
+     * Sources that appear on the remote blocklist, keyed by source uid. Blocked sources are
+     * removed from [enabledBundlesInfoFlow] and skipped by update predicates, and the UI can
+     * render a badge from this map.
      */
-    val appMetadata: StateFlow<Map<String, BundleAppMetadata>> =
-        bundleInfoFlow
-            .map { BundleAppMetadata.buildFrom(it) }
-            .stateIn(scope, SharingStarted.Eagerly, emptyMap())
+    val blockedSources = snapshot.view(emptyMap()) { it.blocked }
 
-    /**
-     * [appMetadata] widened to every bundle, disabled and blocked ones included.
-     * A patched app outlives the state of the source it came from, so what the bundle knows about
-     * it stays the last description of an app whose own artifacts are gone.
-     */
-    val allAppMetadata: StateFlow<Map<String, BundleAppMetadata>> =
-        allBundlesInfoFlow
-            .map { BundleAppMetadata.buildFrom(it) }
-            .stateIn(scope, SharingStarted.Eagerly, emptyMap())
+    val enabledBundlesInfoFlow = snapshot.map { it?.enabledInfo.orEmpty() }
+
+    /** See [SourcesSnapshot.appMetadata]. */
+    val appMetadata = snapshot.view(emptyMap()) { it.appMetadata }
+
+    /** See [SourcesSnapshot.allAppMetadata]. */
+    val allAppMetadata = snapshot.view(emptyMap()) { it.allAppMetadata }
 
     /** How many patches the enabled sources hold, none while they are still loading. */
-    val availablePatchCount: StateFlow<Int> = bundleInfoFlow
-        .map { it.values.sumOf { bundle -> bundle.patches.size } }
-        .stateIn(scope, SharingStarted.Eagerly, 0)
+    val availablePatchCount = snapshot.view(0) { it.patchCount }
 
     /** What the sources call each app, see [BundleAppMetadata.displayNames]. */
-    val appDisplayNames: StateFlow<Map<String, String>> =
-        combine(appMetadata, allAppMetadata, BundleAppMetadata::displayNames)
-            .stateIn(scope, SharingStarted.Eagerly, emptyMap())
+    val appDisplayNames = snapshot.view(emptyMap()) {
+        BundleAppMetadata.displayNames(it.appMetadata, it.allAppMetadata)
+    }
+
+    private fun <T> StateFlow<SourcesSnapshot?>.view(empty: T, select: (SourcesSnapshot) -> T): StateFlow<T> =
+        map { it?.let(select) ?: empty }.stateIn(scope, SharingStarted.Eagerly, empty)
+
+    private fun blockedIn(
+        ready: BundleState.Ready,
+        blocklist: Map<String, BlocklistRepository.BlockedEntry>
+    ): Map<Int, BlocklistRepository.BlockedEntry> =
+        ready.sources.values.asSequence()
+            .filterIsInstance<RemotePatchBundle>()
+            .mapNotNull { src ->
+                val key = toBlocklistKey(src.endpoint) ?: return@mapNotNull null
+                blocklist[key]?.let { entry -> src.uid to entry }
+            }
+            .toMap()
 
     /**
      * The enabled sources scoped to [packageName] at [version].
@@ -1111,13 +1107,7 @@ class PatchBundleRepository(
         }
 
         // The default source's channel decides which patches topic notifications come from
-        if (DEFAULT_SOURCE_UID in uids) {
-            syncFcmTopics(
-                notificationsEnabled = prefs.backgroundUpdateNotifications.get(),
-                useManagerPrereleases = prefs.useManagerPrereleases.get(),
-                usePatchesPrereleases = usePrerelease,
-            )
-        }
+        if (DEFAULT_SOURCE_UID in uids) updateDelivery.sync()
     }
 
     /**
@@ -1497,10 +1487,14 @@ class PatchBundleRepository(
 
     /**
      * Shows an appropriate message for a per-bundle download failure.
+     *
+     * @param announce False for a check nobody asked for whose failures the home screen alert
+     *   already reports and would otherwise be repeated on every launch.
      */
-    private fun handleBundleDownloadError(e: Exception, bundle: RemotePatchBundle) {
+    private fun handleBundleDownloadError(e: Exception, bundle: RemotePatchBundle, announce: Boolean) {
         val code = e.httpCodeOrNull()
         Log.e(LOG_TAG, "Failed to update bundle ${bundle.name} (HTTP $code)", e)
+        if (!announce) return
         if (e is PatchBundleSignerChangedException) {
             messages.showIfInForeground(R.string.sources_signing_key_changed_named, bundle.displayTitle)
         } else if (code != null && code in 400..499
@@ -1684,11 +1678,9 @@ class PatchBundleRepository(
     suspend fun checkForBundleUpdatesQuiet(): AvailableBundleUpdate? {
         if (!networkInfo.isConnected()) return null
 
-        // Only sources an update can reach, or the notification points at one that never comes
-        val remoteBundles = (store.state.value as? BundleState.Ready)?.sources?.values
-            .orEmpty()
-            .filterIsInstance<RemotePatchBundle>()
-            .filter { it.enabled && !isSourceBlocked(it) }
+        // Only sources an update can reach, or the notification points at one that never comes.
+        // The background check can run before the app has read them, so it waits for that
+        val remoteBundles = awaitSnapshot().enabledSources.filterIsInstance<RemotePatchBundle>()
 
         return availableUpdates(remoteBundles).firstOrNull()
     }
@@ -1821,7 +1813,7 @@ class PatchBundleRepository(
             val downloads = allowUnsafeNetwork || if (request.onLaunch) {
                 autoUpdates.downloadsOnLaunch(metered)
             } else {
-                autoUpdates.downloadsOnMobileData || !metered
+                !autoUpdates.sparesMobileData || !metered
             }
             if (!downloads) {
                 // The versions alone cost a few kilobytes, so what is waiting is still known
@@ -1896,7 +1888,7 @@ class PatchBundleRepository(
                             } catch (e: Exception) {
                                 bundleBytes.remove(bundle.uid)
                                 metadataFetchErrorsFlow.update { it + (bundle.uid to e) }
-                                handleBundleDownloadError(e, bundle)
+                                handleBundleDownloadError(e, bundle, announce = !request.onLaunch)
                                 null
                             }
 
@@ -1986,6 +1978,35 @@ class PatchBundleRepository(
     private fun List<RemotePatchBundle>.uids() = mapTo(mutableSetOf(), RemotePatchBundle::uid)
 
     private class BundleUpdateCancelled : Exception()
+
+    /** See [snapshot]. */
+    class SourcesSnapshot(ready: BundleState.Ready, val blocked: Map<Int, BlocklistRepository.BlockedEntry>) {
+        /** Every source, in the order the user arranged them. */
+        val sources: List<PatchBundleSource> = ready.sources.values.toList()
+
+        /** What every source holds, disabled and blocked ones included. */
+        val info: PersistentMap<Int, PatchBundleInfo.Global> = ready.info
+
+        /** What the sources patching uses hold: enabled and off the blocklist. */
+        val enabledInfo: Map<Int, PatchBundleInfo.Global> =
+            info.filter { (uid, bundle) -> bundle.enabled && uid !in blocked }
+
+        /** The sources patching uses, in the order the user arranged them. */
+        val enabledSources: List<PatchBundleSource> = sources.filter { it.uid in enabledInfo }
+
+        /** How many patches the sources patching uses hold. */
+        val patchCount = enabledInfo.values.sumOf { it.patches.size }
+
+        /** What the sources patching uses know about each app, built once per read of them. */
+        val appMetadata = BundleAppMetadata.buildFrom(enabledInfo)
+
+        /**
+         * [appMetadata] widened to every bundle, disabled and blocked ones included.
+         * A patched app outlives the state of the source it came from, so what the bundle knows
+         * about it stays the last description of an app whose own artifacts are gone.
+         */
+        val allAppMetadata = BundleAppMetadata.buildFrom(info)
+    }
 
     sealed class BundleState {
         /** DB not yet read - UI shows shimmer */

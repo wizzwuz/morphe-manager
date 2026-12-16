@@ -24,6 +24,7 @@ import app.morphe.manager.domain.bundles.*
 import app.morphe.manager.domain.installer.BatchUninstaller
 import app.morphe.manager.domain.manager.*
 import app.morphe.manager.domain.repository.*
+import app.morphe.manager.network.dto.AppUpdateCheck
 import app.morphe.manager.patcher.patch.*
 import app.morphe.manager.ui.model.*
 import app.morphe.manager.ui.screen.shared.UserMessages
@@ -128,19 +129,17 @@ class HomeViewModel(
     // Loading state for installed apps
     var installedAppsLoading by mutableStateOf(true)
 
-    // Bundle data - reactive StateFlows derived directly from bundleInfoFlow
-    private val compatibleVersionsFlow: StateFlow<Map<String, List<BundledAppTarget>>> =
-        versionCatalog.compatibleVersions
-            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    // Read by the patch flow and the check that lets it start, so the two never disagree
+    private val loadedVersions = versionCatalog.loadedVersions
 
     // Convenience accessor - reads the current value synchronously for non-reactive call sites
-    val compatibleVersions: Map<String, List<BundledAppTarget>> get() = compatibleVersionsFlow.value
+    val compatibleVersions: Map<String, List<BundledAppTarget>> get() = loadedVersions.value.orEmpty()
 
     /**
      * Sets up a patching run for one app, and the dialogs it goes through. Given the scope of this
      * screen to run in and the version data the app list reads too, the rest comes from Koin.
      */
-    val patchFlow: PatchFlow = get { parametersOf(viewModelScope, compatibleVersionsFlow) }
+    val patchFlow: PatchFlow = get { parametersOf(viewModelScope, loadedVersions) }
 
     init {
         observeManagerUpdate()
@@ -271,13 +270,17 @@ class HomeViewModel(
     }
 
     /**
-     * Mirrors the resolved update into [updatedManagerVersion] so the banner also appears when
-     * a background check finds the release. A failed check is ignored rather than hiding a
-     * banner the user is already looking at.
+     * Mirrors the last check into [updatedManagerVersion] so the banner also appears when a
+     * background check finds the release, and goes away once the channel has nothing newer.
+     * A failed check is ignored rather than hiding a banner the user is already looking at.
      */
     private fun observeManagerUpdate() = viewModelScope.launch {
-        managerUpdateRepository.availableUpdate.collect { update ->
-            update?.let { updatedManagerVersion = it.version }
+        managerUpdateRepository.lastCheck.collect { check ->
+            when (check) {
+                is AppUpdateCheck.Available -> updatedManagerVersion = check.asset.version
+                AppUpdateCheck.UpToDate -> updatedManagerVersion = null
+                AppUpdateCheck.Failed, null -> Unit
+            }
         }
     }
 
@@ -422,10 +425,18 @@ class HomeViewModel(
         }
     }
 
-    /** Whether the sources hold any patches yet, saying that they are loading while they do not. */
+    /**
+     * Whether a patch flow has versions and patches to work with, saying what stands in the way
+     * where it does not. Asked of the versions the flow reads, so it never starts between the
+     * sources being read and the versions being worked out from them.
+     */
     private fun sourcesLoaded(): Boolean {
-        if (availablePatches.value > 0) return true
-        messages.show(R.string.home_sources_are_loading)
+        val reason = when {
+            loadedVersions.value == null -> R.string.home_sources_are_loading
+            patchBundleRepository.snapshot.value?.patchCount == 0 -> R.string.home_sources_no_patches
+            else -> return true
+        }
+        messages.show(reason)
         return false
     }
 
@@ -446,6 +457,14 @@ class HomeViewModel(
             installedApp != null -> patchFlow.openInstalledAppInfo(installedApp.currentPackageName)
             canStartPatching() -> patchFlow.showPatchDialog(item.packageName)
         }
+    }
+
+    /**
+     * Rebuilds [app]. Its card can show from the cache before the sources are read, and a rebuild
+     * started then would have no versions to offer.
+     */
+    fun repatch(app: InstalledApp) {
+        if (canStartPatching()) patchFlow.repatch(app)
     }
 
     /** Starts patching an app the home screen does not list, under [title]. */

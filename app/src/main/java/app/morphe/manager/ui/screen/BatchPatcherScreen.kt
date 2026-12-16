@@ -375,7 +375,7 @@ fun BatchPatcherScreen(
                             allPatchesInfo = edit.allPatchesInfo,
                             options = edit.options,
                             totalSelectedCount = edit.totalSelectedCount,
-                            newPatches = edit.newPatches,
+                            changes = edit.changes,
                             lockStateOf = edit::lockState,
                             holdsUniversalPatches = edit::selectAllHoldsUniversal
                         ),
@@ -701,8 +701,8 @@ fun BatchPatcherScreen(
                                 current.warned,
                                 current.warned.toString()
                             ),
-                            icon = MaterialSymbols.Rounded.Warning,
-                            tone = SemanticTone.Warning,
+                            icon = MaterialSymbols.Rounded.Info,
+                            tone = SemanticTone.Neutral,
                             density = NoticeDensity.Compact,
                             modifier = Modifier.animateItem()
                         )

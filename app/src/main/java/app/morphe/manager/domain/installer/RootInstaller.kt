@@ -478,7 +478,7 @@ class RootInstaller(
         if (!apkFile.exists()) throw Exception("File doesn't exist")
 
         val source = if (asPlayStore) " -i ${PLAY_STORE_INSTALLER_PACKAGE.shellQuote()}" else ""
-        // A session, as pm install takes no dex metadata, which the session pairs with base.apk by name
+        // A session, as pm install takes no dex metadata, which the session pairs with the APK by name
         suspend fun install(): Shell.Result {
             val metadata = dexMetadataOf(apkFile)?.let { bytes ->
                 app.cacheDir.resolve(DEX_METADATA_NAME).apply { writeBytes(bytes) }
@@ -487,7 +487,7 @@ class RootInstaller(
                 val paths = listOfNotNull(apkFile.absolutePath, metadata?.absolutePath)
                 return execute(
                     withSystemReadableCopies(INSTALL_TEMP_DIR, paths) { copies ->
-                        sessionInstallCommand("-t -r --user $appUserId$source", listOf("base.apk", DEX_METADATA_NAME).zip(copies))
+                        sessionInstallCommand("-t -r --user $appUserId$source", listOf(BASE_APK_NAME, DEX_METADATA_NAME).zip(copies))
                     }
                 )
             } finally {
@@ -932,7 +932,14 @@ class RootInstaller(
 
         /** The scripts the root manager runs, which have to be executable. action.sh opens the app from the module list. */
         private val MODULE_SCRIPTS = listOf("service.sh", "post-fs-data.sh", "action.sh")
-        private val MODULE_FILES = MODULE_SCRIPTS + "module.prop"
+
+        /**
+         * Declares the module to Treat Wheel, which unmounts it in every process but the patched
+         * app's own, so no other app sees the mount. See `assets/root/tw_config`.
+         */
+        private const val TREAT_WHEEL_CONFIG = "tw_config"
+
+        private val MODULE_FILES = MODULE_SCRIPTS + listOf("module.prop", TREAT_WHEEL_CONFIG)
         private const val STOCK_PATHS_FILE = "stock-paths.txt"
 
         // Between the package name and the split's own file name, so no split reads as the stock APK

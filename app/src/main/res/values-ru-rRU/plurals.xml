@@ -7,6 +7,13 @@
         <item quantity="many">%s пользователей</item>
         <item quantity="other">%s пользователя</item>
     </plurals>
+    <!-- Beside the name on the card a tapped contributor opens, how many commits they made in the period picked. %s is the number -->
+    <plurals name="contributor_commits">
+        <item quantity="one">+%s коммит</item>
+        <item quantity="few">+%s коммита</item>
+        <item quantity="many">+%s коммитов</item>
+        <item quantity="other">+%s коммита</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="one">%s патч</item>
         <item quantity="few">%s патча</item>
@@ -193,12 +200,6 @@
         <item quantity="few">Импортировано всё, кроме выбора патчей для %s источников, не добавленных на этом устройстве</item>
         <item quantity="many">Импортировано всё, кроме выбора патчей для %s источников, не добавленных на этом устройстве</item>
         <item quantity="other">Импортировано всё, кроме выбора патчей для %s источника, не добавленного на этом устройстве</item>
-    </plurals>
-    <plurals name="home_app_info_repatch_cleaned_invalid_data">
-        <item quantity="one">Удалено %s устаревший патч из сохраненного выбора</item>
-        <item quantity="few">Удалено %s устаревшие патчи из сохраненного выбора</item>
-        <item quantity="many">Удалено %s устаревшие патчи из сохраненного выбора</item>
-        <item quantity="other">Удалено %s устаревшие патчи из сохраненного выбора</item>
     </plurals>
     <plurals name="sources_management_subtitle">
         <item quantity="one">%s источник установлен</item>

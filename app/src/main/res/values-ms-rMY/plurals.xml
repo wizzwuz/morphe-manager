@@ -4,6 +4,10 @@
     <plurals name="contributor_count">
         <item quantity="other">%s pengguna</item>
     </plurals>
+    <!-- Beside the name on the card a tapped contributor opens, how many commits they made in the period picked. %s is the number -->
+    <plurals name="contributor_commits">
+        <item quantity="other">+%s komit</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="other">%s tampalan</item>
     </plurals>
@@ -100,9 +104,6 @@
     </plurals>
     <plurals name="settings_system_import_skipped_sources">
         <item quantity="other">Diimport, kecuali bagi pilihan %s sumber yang tidak ditambah pada peranti ini</item>
-    </plurals>
-    <plurals name="home_app_info_repatch_cleaned_invalid_data">
-        <item quantity="other">Keluarkan %s tampalan lapuk daripada pilihan yang disimpan</item>
     </plurals>
     <plurals name="sources_management_subtitle">
         <item quantity="other">%s sumber dipasang</item>

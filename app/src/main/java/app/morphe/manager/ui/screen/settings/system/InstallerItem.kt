@@ -37,33 +37,7 @@ fun InstallerItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val preferredEntry by settingsViewModel.preferredInstallerEntry.collectAsStateWithLifecycle()
-
-    InstallerSettingsItem(
-        title = stringResource(R.string.settings_installation),
-        entry = preferredEntry,
-        onClick = onClick,
-        modifier = modifier
-    )
-}
-
-/** The default installer, as the preference holding it reads now. */
-@Composable
-internal fun SettingsViewModel.preferredInstallerToken(): InstallerManager.Token {
-    val preference by prefs.installerPrimary.getAsState()
-    return remember(preference) { parseInstallerToken(preference) }
-}
-
-/**
- * Installer settings item.
- */
-@Composable
-private fun InstallerSettingsItem(
-    title: String,
-    entry: InstallerManager.Entry,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
+    val entry by settingsViewModel.preferredInstallerEntry.collectAsStateWithLifecycle()
     val availabilityReasonText = entry.availability.reason?.let { stringResource(it) }
 
     // Build supporting text from description and availability reason
@@ -88,10 +62,17 @@ private fun InstallerSettingsItem(
                 ThemedIcon(icon = MaterialSymbols.Rounded.Android)
             }
         },
-        title = title,
+        title = stringResource(R.string.settings_installation),
         subtitle = supportingText.takeIf { it.isNotEmpty() },
         modifier = modifier
     )
+}
+
+/** The default installer, as the preference holding it reads now. */
+@Composable
+internal fun SettingsViewModel.preferredInstallerToken(): InstallerManager.Token {
+    val preference by prefs.installerPrimary.getAsState()
+    return remember(preference) { parseInstallerToken(preference) }
 }
 
 /**
@@ -132,13 +113,13 @@ internal fun InstallerChoice(
     }
 
     val visibleOptions = remember(options) {
-        options.filterNot { it.token.isPlayStoreModeToken() }
+        options.filterNot { it.token.isPlayStoreVariant }
     }
-    val selectedToken = selected.baseInstallerToken()
-    val installAsPlayStore = selected.isPlayStoreModeToken()
+    val selectedToken = selected.withoutPlayStore
+    val installAsPlayStore = selected.isPlayStoreVariant
     var pendingPlayStoreSelection by remember { mutableStateOf<InstallerManager.Token?>(null) }
     val select: (InstallerManager.Token) -> Unit = { token ->
-        if (token.isPlayStoreModeToken() && !installAsPlayStore) {
+        if (token.isPlayStoreVariant && !installAsPlayStore) {
             pendingPlayStoreSelection = token
         } else {
             onSelect(token)
@@ -148,7 +129,7 @@ internal fun InstallerChoice(
 
     // Followed only while Shizuku is the installer picked, the one its card and dialog speak of,
     // and null again once it is not
-    val watchesShizuku = selectedToken.isShizukuToken() || showShizukuStatus
+    val watchesShizuku = selectedToken.usesShizuku || showShizukuStatus
     val inlineShizukuStatus = remember(shizukuStatus, watchesShizuku) {
         shizukuStatus?.takeIf { watchesShizuku } ?: flowOf(null)
     }.collectAsStateWithLifecycle(initialValue = null).value
@@ -162,7 +143,7 @@ internal fun InstallerChoice(
         visibleOptions.forEach { option ->
             val enabled = option.availability.available
             val isSelected = selectedToken == option.token
-            val isShizukuOption = option.token.isShizukuToken()
+            val isShizukuOption = option.token.usesShizuku
             val showShizukuAction = isShizukuOption &&
                     option.availability.reason in shizukuPromptReasons &&
                     onOpenShizuku != null
@@ -218,8 +199,9 @@ internal fun InstallerChoice(
         }
     }
 
-    val showPlayStoreToggle = selectedToken.supportsPlayStoreMode() &&
-            options.any { it.token == selectedToken.withPlayStoreMode(true) }
+    val showPlayStoreToggle = selectedToken.playStoreVariant.let { variant ->
+        variant != null && options.any { it.token == variant }
+    }
     FoldingVisibility(visible = showPlayStoreToggle) {
         SettingsGroup {
             SettingsSwitchItem(
@@ -277,17 +259,17 @@ fun DialogHostScope.InstallerSelectionDialog(
     LaunchedEffect(options, selected) {
         // Not yet read, which says nothing about the installer picked
         if (options.isEmpty()) return@LaunchedEffect
-        val visibleOptions = options.filterNot { it.token.isPlayStoreModeToken() }
+        val visibleOptions = options.filterNot { it.token.isPlayStoreVariant }
         val tokens = visibleOptions.map { it.token }
-        if (choice.baseInstallerToken() !in tokens) {
+        if (choice.withoutPlayStore !in tokens) {
             choice = visibleOptions.firstOrNull { it.availability.available }?.token
                 ?: tokens.firstOrNull()
-                        ?: selected.baseInstallerToken()
+                        ?: selected.withoutPlayStore
         }
     }
 
     val confirmEnabled = (options.find { it.token == choice }
-        ?: options.find { it.token == choice.baseInstallerToken() })?.availability?.available != false
+        ?: options.find { it.token == choice.withoutPlayStore })?.availability?.available != false
 
     AppDialog(
         onDismissRequest = onDismiss,
@@ -318,32 +300,8 @@ fun DialogHostScope.InstallerSelectionDialog(
     }
 }
 
-private fun InstallerManager.Token.baseInstallerToken(): InstallerManager.Token = when (this) {
-    InstallerManager.Token.PlayStore -> InstallerManager.Token.Internal
-    InstallerManager.Token.RootPlayStore -> InstallerManager.Token.Root
-    InstallerManager.Token.ShizukuPlayStore -> InstallerManager.Token.Shizuku
-    else -> this
-}
-
-private fun InstallerManager.Token.isPlayStoreModeToken(): Boolean =
-    this == InstallerManager.Token.PlayStore ||
-            this == InstallerManager.Token.RootPlayStore ||
-            this == InstallerManager.Token.ShizukuPlayStore
-
-private fun InstallerManager.Token.supportsPlayStoreMode(): Boolean =
-    this == InstallerManager.Token.Internal ||
-            this == InstallerManager.Token.Root ||
-            this == InstallerManager.Token.Shizuku
-
-private fun InstallerManager.Token.withPlayStoreMode(enabled: Boolean): InstallerManager.Token = when {
-    this == InstallerManager.Token.Internal && enabled -> InstallerManager.Token.PlayStore
-    this == InstallerManager.Token.Root && enabled -> InstallerManager.Token.RootPlayStore
-    this == InstallerManager.Token.Shizuku && enabled -> InstallerManager.Token.ShizukuPlayStore
-    else -> this
-}
-
-internal fun InstallerManager.Token.isShizukuToken(): Boolean =
-    baseInstallerToken() == InstallerManager.Token.Shizuku
+private fun InstallerManager.Token.withPlayStoreMode(enabled: Boolean): InstallerManager.Token =
+    if (enabled) playStoreVariant ?: this else this
 
 /** [RootInstaller.mayHideModuleMounts], false until it is known. */
 @Composable
@@ -668,10 +626,7 @@ fun DialogHostScope.InstallerUnavailableDialog(
             }
 
             // Shizuku-specific hint
-            if (state.canOpenApp &&
-                (state.installerToken == InstallerManager.Token.Shizuku ||
-                        state.installerToken == InstallerManager.Token.ShizukuPlayStore)
-            ) {
+            if (state.canOpenApp && state.installerToken.usesShizuku) {
                 Footnote(
                     text = stringResource(R.string.installer_unavailable_shizuku_hint),
                     tone = SemanticTone.Primary

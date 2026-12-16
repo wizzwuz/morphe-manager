@@ -5,6 +5,11 @@
         <item quantity="one">%s वापरकर्ता</item>
         <item quantity="other">%s वापरकर्ते</item>
     </plurals>
+    <!-- Beside the name on the card a tapped contributor opens, how many commits they made in the period picked. %s is the number -->
+    <plurals name="contributor_commits">
+        <item quantity="one">+%s कमिट</item>
+        <item quantity="other">+%s कमिट</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="one">%s सुधारणा</item>
         <item quantity="other">%s अनेक सुधारणा</item>
@@ -131,10 +136,6 @@
     <plurals name="settings_system_import_skipped_sources">
         <item quantity="one">इंपोर्ट केले, फक्त या डिव्हाइसवर न जोडलेल्या %s सोर्सच्या निवडी वगळून</item>
         <item quantity="other">इंपोर्ट केले, फक्त या डिव्हाइसवर न जोडलेल्या %s सोर्सेसच्या निवडी वगळून</item>
-    </plurals>
-    <plurals name="home_app_info_repatch_cleaned_invalid_data">
-        <item quantity="one">जतन केलेल्या निवडीमधून %s जुन्या सुधारणा काढल्या आहेत.</item>
-        <item quantity="other">जतन केलेल्या निवडीमधून %s जुन्या अनेक सुधारणा काढल्या आहेत.</item>
     </plurals>
     <plurals name="sources_management_subtitle">
         <item quantity="one">%s  मूळ यशस्वीरित्या स्थापित केले</item>

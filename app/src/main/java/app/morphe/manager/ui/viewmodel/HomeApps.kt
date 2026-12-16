@@ -179,7 +179,7 @@ class HomeApps(
      * by the search, which offers to bring one back where it would otherwise find nothing.
      */
     val leftOutApps: StateFlow<List<LeftOutApp>> = combine(
-        patchBundleRepository.bundleInfoFlow,
+        patchBundleRepository.enabledBundlesInfoFlow,
         patchBundleRepository.sources,
         sourceMuteRepository.mutedSources,
         installedAppRepository.getAll(),
@@ -682,8 +682,9 @@ class HomeApps(
                 // the sources the install was patched from, which a rebuild goes back to
                 versionStatus = versionStatus(
                     installedVersion = packageInfo?.versionName ?: installedApp?.version,
-                    supported = compatibleVersions[packageName].orEmpty().forBuild(installedBuild).supportedFor(
-                        installedApp?.let { patchedFrom[it.currentPackageName] }.orEmpty()
+                    supported = compatibleVersions[packageName].orEmpty().supportedFor(
+                        build = installedBuild,
+                        patchedFrom = installedApp?.let { patchedFrom[it.currentPackageName] }.orEmpty()
                     ),
                     ignoredVersion = ignoredVersions[packageName]
                 ),

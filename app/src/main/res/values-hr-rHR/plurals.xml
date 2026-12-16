@@ -6,6 +6,12 @@
         <item quantity="few">%s korisnika</item>
         <item quantity="other">%s korisnika</item>
     </plurals>
+    <!-- Beside the name on the card a tapped contributor opens, how many commits they made in the period picked. %s is the number -->
+    <plurals name="contributor_commits">
+        <item quantity="one">+%s commit</item>
+        <item quantity="few">+%s commita</item>
+        <item quantity="other">+%s commitova</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="one">%s patch</item>
         <item quantity="few">%s patcheva </item>
@@ -162,11 +168,6 @@
         <item quantity="one">Uvezeno, osim odabira iz %s izvora koji nije dodan na ovaj uređaj</item>
         <item quantity="few">Uvezeno, osim odabira iz %s izvora koji nisu dodani na ovaj uređaj</item>
         <item quantity="other">Uvezeno, osim odabira iz %s izvora koji nisu dodani na ovaj uređaj</item>
-    </plurals>
-    <plurals name="home_app_info_repatch_cleaned_invalid_data">
-        <item quantity="one">Uklonjen je %s zastario patch iz spremljenog odabira</item>
-        <item quantity="few">Uklonjeno %s zastarjelih patcheva iz spremljenog odabira</item>
-        <item quantity="other">Uklonjeno %s zastarjelih patcheva iz spremljenog odabira</item>
     </plurals>
     <plurals name="sources_management_subtitle">
         <item quantity="one">%s izvor instaliran</item>

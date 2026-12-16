@@ -4,6 +4,10 @@
     <plurals name="contributor_count">
         <item quantity="other">%s người dùng</item>
     </plurals>
+    <!-- Beside the name on the card a tapped contributor opens, how many commits they made in the period picked. %s is the number -->
+    <plurals name="contributor_commits">
+        <item quantity="other">+%s commit</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="other">%s bản vá</item>
     </plurals>
@@ -100,9 +104,6 @@
     </plurals>
     <plurals name="settings_system_import_skipped_sources">
         <item quantity="other">Đã nhập, ngoại trừ các lựa chọn từ %s nguồn không được thêm vào trên thiết bị này</item>
-    </plurals>
-    <plurals name="home_app_info_repatch_cleaned_invalid_data">
-        <item quantity="other">Đã loại bỏ %s bản vá lỗi thời khỏi danh sách bản vá đã lưu</item>
     </plurals>
     <plurals name="sources_management_subtitle">
         <item quantity="other">Đã cài đặt %s nguồn</item>

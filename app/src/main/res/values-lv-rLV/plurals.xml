@@ -6,6 +6,12 @@
         <item quantity="one">%s lietotājs</item>
         <item quantity="other">%s lietotāji</item>
     </plurals>
+    <!-- Beside the name on the card a tapped contributor opens, how many commits they made in the period picked. %s is the number -->
+    <plurals name="contributor_commits">
+        <item quantity="zero">+%s commitu</item>
+        <item quantity="one">+%s commits</item>
+        <item quantity="other">+%s commiti</item>
+    </plurals>
     <plurals name="patch_count">
         <item quantity="zero">%s labojums</item>
         <item quantity="one">%s labojums</item>
@@ -162,11 +168,6 @@
         <item quantity="zero">Importēts, izņemot %s avotu atlases, kas nav pievienotas šai ierīcei</item>
         <item quantity="one">Importēts, izņemot %s avota atlasi, kas nav pievienota šai ierīcei</item>
         <item quantity="other">Importēts, izņemot %s avotu atlases, kas nav pievienotas šai ierīcei</item>
-    </plurals>
-    <plurals name="home_app_info_repatch_cleaned_invalid_data">
-        <item quantity="zero">No saglabātās atlases izremoved %s novecojuši patchi</item>
-        <item quantity="one">No saglabātās atlases izremoved %s novecojušu patchu</item>
-        <item quantity="other">No saglabātās atlases izremoved %s novecojušu patchu</item>
     </plurals>
     <plurals name="sources_management_subtitle">
         <item quantity="zero">%s avoti uzstādīti</item>
